@@ -1,0 +1,33 @@
+{% extends "ace_common/edx_ace/common/fx_base_body.html" %}
+{% comment %}
+Branded role-assigned e-mail. futurex-openedx-extensions ships the same template path with a default look (and the
+subject, text and from-name parts); this file only replaces the HTML body for tenants whose theme is this one.
+Context comes from futurex_openedx_extensions.helpers.emails: full_name, tenant_name, sign_in_url and assignments
+(each with role_name, all_courses, course_names).
+{% endcomment %}
+{% load i18n %}
+
+{% block preview_text %}{% blocktrans %}You have a new role on {{ tenant_name }}{% endblocktrans %}{% endblock %}
+
+{% block greeting %}{% if full_name %}{% blocktrans %}Hello {{ full_name }},{% endblocktrans %}{% else %}{% trans "Hello," %}{% endif %}{% endblock %}
+
+{% block title %}{% trans "You have been assigned a new role" %}{% endblock %}
+
+{% block content %}
+  <p style="margin:0;">{% blocktrans %}Your access on {{ tenant_name }} now includes:{% endblocktrans %}</p>
+  {% for assignment in assignments %}
+    {% include "ace_common/edx_ace/common/fx_program_box.html" with fx_program_name=assignment.role_name %}
+    <p style="margin:8px 0 0 0;">{% if assignment.all_courses %}{% trans "All courses" %}{% else %}{% for course_name in assignment.course_names %}{{ course_name }}{% if not forloop.last %}<br />{% endif %}{% endfor %}{% endif %}</p>
+  {% endfor %}
+{% endblock %}
+
+{% block cta %}
+  {% trans "Sign in" as button_cta_text %}
+  {% include "ace_common/edx_ace/common/fx_cta.html" with fx_cta_text=button_cta_text fx_cta_url=sign_in_url %}
+{% endblock %}
+
+{% block after_cta %}
+  <p style="margin:0;">{% trans "Sign in to start using your new permissions." %}</p>
+{% endblock %}
+
+{% block small_print %}{% trans "If you did not expect this e-mail, contact the administrator of your platform." %}{% endblock %}

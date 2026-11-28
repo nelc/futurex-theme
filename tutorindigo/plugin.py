@@ -73,6 +73,7 @@ FX_VERBATIM_TEMPLATE_PREFIXES = (
     "indigo/lms/templates/instructor/edx_ace/",
     "indigo/lms/templates/bulk_email/",
     "indigo/lms/templates/eox_nelp/",
+    "indigo/lms/templates/futurex_openedx_extensions/",
 )
 
 

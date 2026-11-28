@@ -834,3 +834,74 @@ msgstr "المتبقي: %(remaining_percent)s٪"
 #: lms/templates/eox_nelp/edx_ace (journey emails 3, 5)
 msgid "Complete now"
 msgstr "أكمل الآن"
+
+#: lms/templates/futurex_openedx_extensions/edx_ace/roleassigned (role-assigned email)
+#, python-format
+msgid "You have a new role on %(tenant_name)s"
+msgstr "لديك دور جديد في %(tenant_name)s"
+
+#: lms/templates/futurex_openedx_extensions/edx_ace/roleassigned (role-assigned email)
+msgid "You have been assigned a new role"
+msgstr "تم منحك دورًا جديدًا"
+
+#: lms/templates/futurex_openedx_extensions/edx_ace/roleassigned (role-assigned email)
+#, python-format
+msgid "Your access on %(tenant_name)s now includes:"
+msgstr "أصبحت صلاحياتك في %(tenant_name)s تشمل:"
+
+#: lms/templates/futurex_openedx_extensions/edx_ace/roleassigned (role-assigned email)
+msgid "All courses"
+msgstr "جميع المقررات"
+
+#: lms/templates/futurex_openedx_extensions/edx_ace/roleassigned (role-assigned email)
+msgid "Sign in to start using your new permissions."
+msgstr "سجّل الدخول لتبدأ باستخدام صلاحياتك الجديدة."
+
+#: lms/templates/futurex_openedx_extensions/edx_ace/roleassigned (role-assigned email)
+msgid "If you did not expect this e-mail, contact the administrator of your platform."
+msgstr "إذا لم تكن تتوقع هذه الرسالة، فتواصل مع مسؤول منصتك."
+
+#: futurex_openedx_extensions/helpers/emails.py (role names, same wording as the FX dashboard)
+msgctxt "fx role name"
+msgid "Beta Testers"
+msgstr "مختبرو النسخة التجريبية"
+
+#: futurex_openedx_extensions/helpers/emails.py (role names, same wording as the FX dashboard)
+msgctxt "fx role name"
+msgid "CCX Coach"
+msgstr "مدرب CCX"
+
+#: futurex_openedx_extensions/helpers/emails.py (role names, same wording as the FX dashboard)
+msgctxt "fx role name"
+msgid "Data Researcher"
+msgstr "باحث بيانات"
+
+#: futurex_openedx_extensions/helpers/emails.py (role names, same wording as the FX dashboard)
+msgctxt "fx role name"
+msgid "Finance Admin"
+msgstr "مدير مالي"
+
+#: futurex_openedx_extensions/helpers/emails.py (role names, same wording as the FX dashboard)
+msgctxt "fx role name"
+msgid "Instructor"
+msgstr "مدرس"
+
+#: futurex_openedx_extensions/helpers/emails.py (role names, same wording as the FX dashboard)
+msgctxt "fx role name"
+msgid "Library User"
+msgstr "مستخدم المكتبة"
+
+#: futurex_openedx_extensions/helpers/emails.py (role names; no dashboard label exists for this one)
+msgctxt "fx role name"
+msgid "Limited Staff"
+msgstr "مدير مقرر بصلاحيات محدودة"
+
+#: futurex_openedx_extensions/helpers/emails.py (role names, same wording as the FX dashboard)
+msgctxt "fx role name"
+msgid "Organization Course Creator"
+msgstr "منشئ مقررات للموقع"
+
+#: futurex_openedx_extensions/helpers/emails.py (role names, same wording as the FX dashboard)
+msgctxt "fx role name"
+msgid "Staff"
+msgstr "مدير المقرر"
