@@ -1,6 +1,8 @@
 ## mako
 ## fx-learner footer (brief 3.3): the tenant's existing footer config (copyright, links, social), restyled,
-## plus the entity's own site link from entity_identity (site_label / site_url).
+## plus the entity's own site link from entity_identity (site_label / site_url). Same parts and wording as the
+## learner pages' footer: the copyright line is always there (the tenant's text, else "All rights reserved ©
+## year site"), a link that opens a new tab or leaves the site carries the external mark and a spoken hint.
 <%page expression_filter="h"/>
 <%!
   from lms.djangoapps.branding.api import get_footer
@@ -19,11 +21,12 @@ social_links = [
     link for link in fxl.attr.safe_links(fx_static.get_fx_social_media_links(fx_footer.get('social_media_links', [])), 'value')
     if ui.has_social_icon(link.get('provider'))
 ]
-copyright_text = fx_static.t(fx_footer.get('copyrights_text', '')) or ''
 ent = fxl.attr.entity(static.get_platform_name())
+copyright_text = fxl.attr.copyright_text(fx_footer, static.get_platform_name())
+site_host = request.get_host() if request else ''
 %>
 
-<footer class="fxl-footer" id="footer"
+<footer class="fxl-footer" id="footer" aria-label="${fxl.attr.L('تذييل الصفحة', 'Site footer')}"
   % if bidi:
     dir=${bidi}
   % endif
@@ -35,17 +38,18 @@ ent = fxl.attr.entity(static.get_platform_name())
     % if footer_links or (ent['site_label'] and ent['site_url']):
     <ul class="fxl-flinks">
       % for link in footer_links:
-      <li><a href="${link['link']}" ${link['new_tab'] | n}>${fx_static.t(link.get('link_title'))}</a></li>
+      <% leaves = fxl.attr.is_new_tab(link) or fxl.attr.is_external(link['link'], site_host) %>
+      <li><a href="${link['link']}" ${link['new_tab'] | n}>${fxl.attr.link_title(link)}${ui.ext_mark() if leaves else ''}</a></li>
       % endfor
       % if ent['site_label'] and ent['site_url']:
-      <li><a href="${ent['site_url']}" target="_blank" rel="noopener">${ent['site_label']}${ui.icon('ext', 13)}</a></li>
+      <li><a href="${ent['site_url']}" target="_blank" rel="noopener">${ent['site_label']}${ui.ext_mark()}</a></li>
       % endif
     </ul>
     % endif
     % if social_links:
-    <div class="fxl-social">
+    <div class="fxl-social" role="group" aria-label="${fxl.attr.L('حسابات التواصل الاجتماعي', 'Social media')}">
       % for link in social_links:
-      <a href="${link['value']}" target="_blank" rel="noopener" aria-label="${link['provider']}">${ui.social_icon(link['provider'])}</a>
+      <a href="${link['value']}" target="_blank" rel="noopener" aria-label="${fxl.attr.social_label(link['provider'])} ${fxl.attr.L('(يفتح في نافذة جديدة)', '(opens in a new tab)')}">${ui.social_icon(link['provider'])}</a>
       % endfor
     </div>
     % endif

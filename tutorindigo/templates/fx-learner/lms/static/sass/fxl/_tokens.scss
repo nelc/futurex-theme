@@ -15,7 +15,7 @@
   --line: var(--n300); --line-soft: var(--n200);
   --text: var(--ink); --text-muted: var(--n600); --text-faint: var(--n500);
   --brand: var(--p600);
-  --brand-hover: color-mix(in srgb, var(--brand) 82%, #000);
+  --brand-hover: var(--p700); // head-extra.html prints the tenant brand's own hover shade as a hex
   --brand-deep: color-mix(in srgb, var(--brand) 70%, #000);
   --brand-soft: color-mix(in srgb, var(--brand) 6%, #fff);
   --brand-line: color-mix(in srgb, var(--brand) 45%, #fff);

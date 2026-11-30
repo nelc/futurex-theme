@@ -1,0 +1,115 @@
+## fx-learner contact cards (contact_info_v1, and the platform-data form's contact paragraph, which indigo's
+## paragraph section hands to this file). Same data rules as indigo's partial; the cards follow the prototype
+## and only what a visitor pastes elsewhere (email, phone) has a copy button.
+<%page args="page_contents" expression_filter="h"/>
+
+<%namespace name='fx_static' file='../fx_static_content.html'/>
+<%namespace name='fxl' file='/fx_learner/helpers.html'/>
+<%namespace name='ui' file='/fx_learner/ui.html'/>
+
+<%!
+import re
+
+from openedx.core.djangolib.markup import HTML
+
+FXL_CONTACT_EMAIL_RE = re.compile(r'^[^\s@<>"\']+@[^\s@<>"\']+\.[^\s@<>"\']+$')
+FXL_CONTACT_ICONS = {
+    'email': '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+    'phone': '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>',
+    'address': '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+    'working_hours': '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    'map': '<polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" x2="9" y1="3" y2="18"/><line x1="15" x2="15" y1="6" y2="21"/>',
+    'copy': '<rect width="13" height="13" x="9" y="9" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+}
+
+
+def fxl_contact_text(value):
+    return value.strip() if isinstance(value, str) else ''
+
+
+def fxl_contact_icon(name, size):
+    return HTML(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" '
+        'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" '
+        'focusable="false">{p}</svg>'.format(s=int(size), p=FXL_CONTACT_ICONS[name])
+    )
+%>
+
+<%
+L = fxl.attr.L
+div_id = fxl_contact_text(page_contents.get('div_id'))
+
+email = fxl_contact_text(page_contents.get('email'))
+phone = fxl_contact_text(page_contents.get('phone'))
+address = fxl_contact_text(fx_static.t(page_contents.get('address')))
+working_hours = fxl_contact_text(fx_static.t(page_contents.get('working_hours')))
+map_url = fxl_contact_text(page_contents.get('map_url'))
+if not map_url.startswith('https://') or re.search(r'[\s"\'<>]', map_url):
+    map_url = ''
+phone_dial = re.sub(r'[^0-9+]', '', phone)
+
+## (icon, label, value, href, ltr, copyable)
+cards = []
+if email:
+    cards.append(('email', L('البريد الإلكتروني', 'Email'), email, 'mailto:' + email if FXL_CONTACT_EMAIL_RE.match(email) else '', True, True))
+if phone:
+    cards.append(('phone', L('الهاتف', 'Phone'), phone, 'tel:' + phone_dial if phone_dial else '', True, True))
+if address:
+    cards.append(('address', L('العنوان', 'Address'), address, '', False, False))
+if working_hours:
+    cards.append(('working_hours', L('ساعات العمل', 'Working hours'), working_hours, '', False, False))
+%>
+
+% if cards or map_url:
+<div class="fxl-ctgrid"
+  % if div_id:
+  id="${div_id}"
+  % endif
+>
+  % for icon_name, label, value, href, ltr, copyable in cards:
+  <div class="fxl-ctcard">
+    <span class="cti" aria-hidden="true">${fxl_contact_icon(icon_name, 20)}</span>
+    <div class="ctt">
+      <small>${label}</small>
+      % if href:
+      <b><a href="${href}"${HTML(' dir="ltr"') if ltr else ''}>${value}</a></b>
+      % else:
+      <b${HTML(' dir="ltr"') if ltr else ''}>${value}</b>
+      % endif
+    </div>
+    % if copyable:
+    <button type="button" class="fxl-btn-sm" data-fxl-copy="${value}" data-fxl-copied="${L('تم النسخ', 'Copied')}" aria-label="${L('نسخ', 'Copy')} ${label}">
+      ${fxl_contact_icon('copy', 15)}<span data-fxl-copy-label>${L('نسخ', 'Copy')}</span>
+    </button>
+    % endif
+  </div>
+  % endfor
+  % if map_url:
+  <div class="fxl-ctcard">
+    <span class="cti" aria-hidden="true">${fxl_contact_icon('map', 20)}</span>
+    <div class="ctt">
+      <small>${L('الموقع', 'Location')}</small>
+      <b>${L('الموقع على الخريطة', 'Location on the map')}</b>
+    </div>
+    <a class="fxl-btn-sm" href="${map_url}" target="_blank" rel="noopener noreferrer">${L('فتح الخريطة', 'Open map')}${ui.ext_mark(14)}</a>
+  </div>
+  % endif
+</div>
+
+<script type="text/javascript">
+(function () {
+  if (window.fxlContactCopyBound) { return; }
+  window.fxlContactCopyBound = true;
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest && event.target.closest('[data-fxl-copy]');
+    if (!button || !navigator.clipboard) { return; }
+    navigator.clipboard.writeText(button.getAttribute('data-fxl-copy')).then(function () {
+      var label = button.querySelector('[data-fxl-copy-label]');
+      var original = label.textContent;
+      label.textContent = button.getAttribute('data-fxl-copied');
+      setTimeout(function () { label.textContent = original; }, 2000);
+    });
+  });
+})();
+</script>
+% endif

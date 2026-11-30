@@ -260,17 +260,18 @@ class SafeUrlTest(HelpersTestCase):
 
 
 class CatalogFacetsTest(HelpersTestCase):
-    """The catalogue filter bar always lists the five filters; cards and options match on codes, not labels."""
+    """The catalogue filter bar lists the filters with two options or more; cards and options match on codes."""
 
     def test_duration_code_boundaries(self):
         helpers = self.load()
-        cases = [(None, ""), ("", ""), ("abc", ""), (0, ""), (-2, ""), (float("nan"), ""),
+        cases = [(None, "none"), ("", "none"), ("abc", "none"), (0, "none"), (-2, "none"), (float("nan"), "none"),
                  (0.5, "le3"), (3, "le3"), (3.5, "4to5"), (5, "4to5"), (5.1, "ge6"), ("12", "ge6")]
         for hours, expected in cases:
             with self.subTest(hours=hours):
                 self.assertEqual(helpers.duration_code(hours), expected)
-        self.assertEqual(helpers.duration_bucket(2), "3 hours or less")
-        self.assertEqual(helpers.duration_bucket(None), "")
+        self.assertEqual(helpers.duration_label("le3"), "3 hours or less")
+        self.assertEqual(helpers.duration_label("none"), "Not specified")
+        self.assertEqual(self.load(lang="ar").duration_label("none"), "غير محددة")
 
     def test_facet_codes_are_language_neutral_and_drop_unknown_values(self):
         item = program(COURSE_A, learning_mode="self_paced", level="basic", effort_hours=4, has_certificate=True,
@@ -281,37 +282,52 @@ class CatalogFacetsTest(HelpersTestCase):
                 self.assertEqual(self.load(lang=lang).facet_codes(item), expected)
         unknown = program(COURSE_B, learning_mode="hybrid", level=None, has_certificate=None, status="paused")
         self.assertEqual(self.load().facet_codes(unknown),
-                         {"mode": "", "level": "", "dur": "", "cert": "", "status": ""})
+                         {"mode": "", "level": "", "dur": "none", "cert": "", "status": ""})
 
-    def test_five_filters_are_always_listed_even_with_no_values(self):
+    def test_no_filter_is_listed_when_none_can_narrow_the_list(self):
         helpers = self.load()
-        for programs in ([], None, [program(COURSE_A, status=None)]):
+        for programs in ([], None, [program(COURSE_A, status=None)], [program(COURSE_A), program(COURSE_B)]):
             with self.subTest(programs=programs):
-                facets = helpers.catalog_facets(programs)
-                self.assertEqual([f["id"] for f in facets], ["mode", "level", "dur", "cert", "status"])
-                self.assertTrue(all(f["name"] for f in facets))
-                self.assertEqual([f["options"] for f in facets], [[], [], [], [], []])
+                self.assertEqual(helpers.catalog_facets(programs), [])
 
-    def test_a_filter_with_a_single_value_keeps_it_and_options_follow_the_fixed_order(self):
+    def test_a_filter_with_fewer_than_two_options_is_left_out_and_options_follow_the_fixed_order(self):
         helpers = self.load()
         programs = [
             program(COURSE_A, level="advanced", effort_hours=8, has_certificate=False, status="closed"),
             program(COURSE_B, level="basic", effort_hours=2, has_certificate=False, status="open"),
         ]
         facets = {f["id"]: f["options"] for f in helpers.catalog_facets(programs)}
-        self.assertEqual(facets["mode"], [])
+        self.assertEqual(list(facets), ["level", "dur", "status"])  # mode: no value; certificate: one value
         self.assertEqual(facets["level"], [{"value": "basic", "label": "Basic"},
                                            {"value": "advanced", "label": "Advanced"}])
         self.assertEqual([o["value"] for o in facets["dur"]], ["le3", "ge6"])
-        self.assertEqual(facets["cert"], [{"value": "no", "label": "No certificate"}])
         self.assertEqual([o["value"] for o in facets["status"]], ["open", "closed"])
 
     def test_upcoming_programs_share_one_status_option_whatever_their_start_date(self):
         helpers = self.load(lang="ar")
         programs = [program(COURSE_A, status="upcoming", start_date="2030-01-05T00:00:00Z"),
-                    program(COURSE_B, status="upcoming", start_date="2030-02-09T00:00:00Z")]
+                    program(COURSE_B, status="upcoming", start_date="2030-02-09T00:00:00Z"),
+                    program(COURSE_B, status="open")]
         status = [f for f in helpers.catalog_facets(programs) if f["id"] == "status"][0]
-        self.assertEqual(status["options"], [{"value": "upcoming", "label": "يبدأ قريبًا"}])
+        self.assertEqual(status["options"], [{"value": "open", "label": "التسجيل مفتوح"},
+                                             {"value": "upcoming", "label": "يبدأ قريبًا"}])
+
+    def test_programs_without_a_duration_get_their_own_option(self):
+        helpers = self.load(lang="ar")
+        programs = [program(COURSE_A, effort_hours=2), program(COURSE_B, effort_hours=None)]
+        duration = [f for f in helpers.catalog_facets(programs) if f["id"] == "dur"][0]
+        self.assertEqual(duration["options"], [{"value": "le3", "label": "3 ساعات أو أقل"},
+                                               {"value": "none", "label": "غير محددة"}])
+        # a duration nobody entered is not a filter by itself
+        self.assertEqual(helpers.catalog_facets([program(COURSE_A), program(COURSE_B)]), [])
+
+    def test_invitation_only_is_a_status_of_its_own(self):
+        helpers = self.load(lang="ar")
+        programs = [program(COURSE_A, status="invite_only"), program(COURSE_B, status="open")]
+        self.assertEqual(helpers.facet_codes(programs[0])["status"], "invite_only")
+        status = [f for f in helpers.catalog_facets(programs) if f["id"] == "status"][0]
+        self.assertEqual(status["options"], [{"value": "open", "label": "التسجيل مفتوح"},
+                                             {"value": "invite_only", "label": "بدعوة فقط"}])
 
 
 class LearnerHomeRedirectTest(HelpersTestCase):
@@ -409,7 +425,7 @@ class CoverTest(HelpersTestCase):
         # the handler reads the candidate from the attribute and removes it before the swap: one retry, no loop
         self.assertIn("removeAttribute('data-fallback')", html)
         self.assertNotIn("cdn.example", html.split("onerror=")[1])
-        self.assertIn('<span class="fxl-cv-def" hidden>', html)
+        self.assertIn('<span class="fxl-cv-def" aria-hidden="true" hidden>', html)
 
     def test_no_fallback_attribute_without_a_second_distinct_candidate(self):
         for extra in ({}, {"image_fallback_url": None}, {"image_fallback_url": ""}, {"image_fallback_url": "/a.png"},
@@ -422,7 +438,8 @@ class CoverTest(HelpersTestCase):
     def test_no_image_shows_the_default_cover_even_with_a_fallback_only(self):
         html = self.cover(image_url=None, image_fallback_url="/b.png")
         self.assertNotIn("<img", html)
-        self.assertIn('<span class="fxl-cv-def"><i>T</i></span>', html)
+        # the name on the cover is decoration: the card prints the title next to it
+        self.assertIn('<span class="fxl-cv-def" aria-hidden="true"><i>T</i></span>', html)
 
     def test_candidate_urls_are_escaped_as_attributes(self):
         html = self.cover(image_url='/a.png" onload="x', image_fallback_url='/b.png"><script>alert(1)</script>')
@@ -510,15 +527,16 @@ class BrandColorsTest(HelpersTestCase):
     def test_no_colour_gives_the_design_green(self):
         for value in (None, {}, {"colors": None}, {"colors": ["junk", {"color_type": "primary_color"}]}, "x"):
             with self.subTest(value=value):
-                self.assertEqual(self.load().brand_colors(value), {"brand": "#1B8354", "heading": "", "button": ""})
+                self.assertEqual(self.load().brand_colors(value),
+                                 {"brand": "#1B8354", "hover": "#166A45", "heading": "", "button": ""})
 
     def test_the_tenants_own_colours_win(self):
         colors = self.load().brand_colors(identity(primary_color="#AA0011", heading_color="#123", button_color="#00aa11"))
-        self.assertEqual(colors, {"brand": "#AA0011", "heading": "#123", "button": "#00aa11"})
+        self.assertEqual(colors, {"brand": "#AA0011", "hover": "#8b000e", "heading": "#123", "button": "#00aa11"})
 
     def test_designer_defaults_are_not_a_tenant_choice(self):
         colors = self.load().brand_colors(identity(primary_color="#4600C7", heading_color="#6A32D1", button_color="#3b85ff"))
-        self.assertEqual(colors, {"brand": "#1B8354", "heading": "", "button": ""})
+        self.assertEqual(colors, {"brand": "#1B8354", "hover": "#166A45", "heading": "", "button": ""})
 
     def test_a_value_that_is_not_a_hex_colour_is_ignored(self):
         for value in ("red", "#12345", "#1B8354;} body{display:none", 5, None, "url(x)"):

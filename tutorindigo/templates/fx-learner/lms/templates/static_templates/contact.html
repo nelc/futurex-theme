@@ -1,5 +1,7 @@
-## fx-learner contact page (brief 4.9: restyle only): title band + breadcrumb, then indigo's section engine.
+## fx-learner contact page (brief 4.9): title band + breadcrumb + one line on what the support team does, then
+## indigo's section engine (the contact cards come first), then the entity site card and the FAQ reminder.
 <%inherit file="../main.html" />
+<%namespace name='static' file='../static_content.html'/>
 <%namespace name='fx_static' file='../fx_templates/fx_static_content.html'/>
 <%namespace name='fxl' file='/fx_learner/helpers.html'/>
 <%namespace name='ui' file='/fx_learner/ui.html'/>
@@ -8,11 +10,17 @@ allowed_sections = fx_static.get_all_fx_section_names()
 allowed_sections.remove('featured_courses_v1')
 allowed_sections.append('contact_info_v1')
 page_title = fxl.attr.L('تواصل معنا', 'Contact us')
+ent = fxl.attr.entity(static.get_platform_name())
+page_subtitle = fxl.attr.L(
+    'فريق الدعم في %s يساعدك في التسجيل والتعلّم والشهادات.' % ent['short_name'],
+    'The %s support team helps you with registration, learning and certificates.' % ent['short_name'],
+) if ent['short_name'] else ''
 %>
 <%def name="pagetitle()">${fxl.attr.L('تواصل معنا', 'Contact us')}</%def>
 <main id="main" class="fxl-main" tabindex="-1">
-  ${ui.pagehead(page_title, [(fxl.attr.L('الرئيسية', 'Home'), '/'), (page_title, None)])}
+  ${ui.pagehead(page_title, [(fxl.attr.L('الرئيسية', 'Home'), '/'), (page_title, None)], page_subtitle)}
   <div class="fxl-wrap fxl-static fxl-static-contact">
     <%include file="../fx_templates/fx_page/page.html" args="page_name='pages_contact_us', allowed_sections=allowed_sections, first_section_types=['contact_info_v1'], first_section_div_ids=['entity_contact_details']"/>
+    ${ui.contact_extras(ent, fxl.attr.help_url(fx_static.get_fx_link_sections))}
   </div>
 </main>

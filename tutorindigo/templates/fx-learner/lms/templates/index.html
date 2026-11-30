@@ -1,5 +1,5 @@
 ## fx-learner home (brief 4.1): the hero band (one slide per visible hero_section_v1 of pages_home, rotating
-## inside the band), then up to 3 featured programs from the first featured_courses_v1. No tabs here: they live
+## inside the band; exactly one slide is a plain banner with no carousel semantics, controls or counter), then up to 3 featured programs from the first featured_courses_v1. No tabs here: they live
 ## on /courses. A slide is text only (optional tag pill, title, paragraph, meta line, buttons) unless the tenant
 ## gave it an image; there is no placeholder artwork.
 <%page expression_filter="h"/>
@@ -24,13 +24,17 @@ if featured_sections:
     featured_title = fxl.attr.tr_own(featured_sections[0].get('title'), 'أبرز البرامج', 'Featured programs')
     programs, tabs = fxl.attr.catalog_view(request, courses)
     categories = {tab['id']: tab['name'] for tab in tabs}
-    featured = [p for p in programs if p.get('status') == 'open'] + [p for p in programs if p.get('status') == 'upcoming']
-    featured = featured[:3]
+    featured = fxl.attr.featured(programs)
+is_carousel = len(slides) > 1
 %>
 
 <main id="main" class="fxl-main" aria-label="${L('المحتوى', 'Content')}" tabindex="-1">
   % if slides:
-  <section class="fxl-hero${' is-single' if len(slides) == 1 else ''}" aria-roledescription="carousel" aria-label="${L('إعلانات الجهة', 'Announcements')}" data-fxl-hero>
+  % if is_carousel:
+  <section class="fxl-hero" aria-roledescription="carousel" aria-label="${L('إعلانات الجهة', 'Announcements')}" data-fxl-hero>
+  % else:
+  <section class="fxl-hero is-single" aria-label="${L('إعلان الجهة', 'Announcement')}">
+  % endif
     <div class="fxl-hero-track">
       % for index, slide in enumerate(slides):
       <%
@@ -43,8 +47,10 @@ if featured_sections:
         slide_label = L('%d من %d' % (index + 1, len(slides)), '%d of %d' % (index + 1, len(slides)))
         slide_state = '' if index == 0 else 'aria-hidden="true" inert'
       %>
-      <div class="fxl-slide${' is-on' if index == 0 else ''}" role="group" aria-roledescription="slide"
-           aria-label="${slide_label}" ${slide_state | n}
+      <div class="fxl-slide${' is-on' if index == 0 else ''}"
+           % if is_carousel:
+           role="group" aria-roledescription="slide" aria-label="${slide_label}" ${slide_state | n}
+           % endif
            % if slide.get('div_id'):
            id="${slide['div_id']}"
            % endif
@@ -81,7 +87,7 @@ if featured_sections:
       </div>
       % endfor
     </div>
-    % if len(slides) > 1:
+    % if is_carousel:
     <div class="fxl-wrap fxl-hero-ctrl">
       <button type="button" class="hc-btn" data-fxl-hero-prev aria-label="${L('الإعلان السابق', 'Previous announcement')}">${ui.icon('prev' if fxl.attr.is_ar() else 'next', 18)}</button>
       <div class="dots">

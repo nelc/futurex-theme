@@ -4,6 +4,7 @@
   margin-top: 64px;
   border-top: 1px solid var(--line-soft);
   font-family: var(--font);
+  line-height: 1.6;
 
   *, *::before, *::after { box-sizing: border-box; }
 }
@@ -35,7 +36,8 @@
   a {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
+    min-height: 24px;
     color: var(--text-muted) !important;
     font-size: 14px;
     text-decoration: underline;
@@ -45,7 +47,16 @@
     &:hover { color: var(--text) !important; text-decoration-color: currentColor; }
   }
 
-  @media (max-width: $fxl-bp-small) { margin: 0; }
+  // Phones: two even columns, taller touch targets.
+  @media (max-width: $fxl-bp-small) {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 24px;
+    width: 100%;
+
+    a { min-height: 32px; }
+  }
 }
 
 .fxl-social {

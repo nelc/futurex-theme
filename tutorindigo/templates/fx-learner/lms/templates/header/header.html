@@ -23,6 +23,9 @@ header_cfg = fx_static.get_fx_config_value('header', default_value={})
 nav_links = fxl.attr.safe_links(fx_static.get_fx_link_sections(header_cfg.get('sections', []) if isinstance(header_cfg, dict) else []))
 path = request.path
 def nav_active(link):
+    # A page that does not exist is no item of the menu (the platform's 404 handler names itself).
+    if getattr(request, 'view_name', None) == '404':
+        return False
     if link == path:
         return True
     # The catalogue tab stays active on a program's details page.
@@ -39,9 +42,7 @@ other_lang = other_langs[0] if other_langs else None
 if user.is_authenticated:
     acct = fxl.attr.menu(request, user)
     urls = fxl.attr.learner_urls()
-    help_cfg = ent['help_link'] or {'page': 'faq'}
-    help_links = fx_static.get_fx_link_sections([dict(help_cfg)])
-    help_url = (fxl.attr.safe_url(help_links[0].get('link')) if help_links else '') or '/faq'
+    help_url = fxl.attr.help_url(fx_static.get_fx_link_sections)
 %>
 
 % if request.user.is_authenticated and request.COOKIES.get('theme-preview') == 'yes':
@@ -74,7 +75,7 @@ if user.is_authenticated:
     % if nav_links:
     <nav class="fxl-nav" aria-label="${L('القائمة الرئيسية', 'Main menu')}">
       % for link in nav_links:
-      <a href="${link['link']}" ${link['new_tab'] | n} aria-current="${'page' if nav_active(link['link']) else 'false'}">${fx_static.t(link.get('link_title'))}</a>
+      <a href="${link['link']}" ${link['new_tab'] | n} aria-current="${'page' if nav_active(link['link']) else 'false'}">${fxl.attr.link_title(link)}</a>
       % endfor
     </nav>
     % endif
@@ -89,9 +90,11 @@ if user.is_authenticated:
 
       % if user.is_authenticated:
       <div class="fxl-acct" data-fxl-acct>
-        <button class="fxl-acct-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="fxl-acct-menu">
+        ## Accessible name = the learner's first name (the visible text); "Account menu" is its description.
+        <button class="fxl-acct-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="fxl-acct-menu" aria-describedby="fxl-acct-desc">
           <span class="av" aria-hidden="true">${acct['initial']}</span><span class="nm">${acct['first_name']}</span>${ui.icon('chev', 16)}
         </button>
+        <span class="fxl-sr" id="fxl-acct-desc">${L('قائمة الحساب', 'Account menu')}</span>
         <div class="fxl-acct-menu" id="fxl-acct-menu" role="menu" hidden>
           <div class="am-head">
             <span class="av" aria-hidden="true">${acct['initial']}</span>
@@ -106,7 +109,7 @@ if user.is_authenticated:
           <a class="am-cont" role="menuitem" href="${acct['resume']['resume_url']}">
             <small>${L('أكمل من حيث توقفت', 'Continue where you left off')}</small>
             <b>${acct['resume'].get('title', '')}</b>
-            <span class="fxl-pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${acct['resume']['progress_percent']}"><i style="width: ${acct['resume']['progress_percent']}%"></i></span>
+            <span class="fxl-pbar" role="progressbar" aria-label="${L('التقدّم', 'Progress')} ${acct['resume']['progress_percent']}%" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${acct['resume']['progress_percent']}"><i style="width: ${acct['resume']['progress_percent']}%"></i></span>
           </a>
           % endif
           <div class="am-sep"></div>

@@ -77,7 +77,33 @@ SOCIAL = {
 </div>
 </%def>
 
-## Default cover: the entity colour with the program name, never a broken image or alt text. A second, distinct
+## A link's "leaves this page" mark: the external icon (mirrored in RTL by CSS) and a screen-reader hint.
+<%def name="ext_mark(size=13)"><span class="fxl-ext" aria-hidden="true">${icon('ext', size)}</span><span class="fxl-sr"> ${fxl.attr.L('(يفتح في نافذة جديدة)', '(opens in a new tab)')}</span></%def>
+
+## Under the contact cards (prototype): the entity's own site as a wide card, when it has one, and a reminder
+## that the FAQ may answer faster. ent: fxl.attr.entity(); help_url: fxl.attr.help_url().
+<%def name="contact_extras(ent, help_url)">
+% if ent.get('site_url'):
+<div class="fxl-ctcard wide">
+  <span class="cti" aria-hidden="true">${icon('globe', 20)}</span>
+  <div class="ctt">
+    <small>${fxl.attr.L('الموقع الرسمي', 'Official website')}</small>
+    <b>${ent.get('site_label') or ent.get('short_name') or ''}</b>
+  </div>
+  <a class="fxl-btn-sm" href="${ent['site_url']}" target="_blank" rel="noopener">${fxl.attr.L('فتح الموقع', 'Open website')}${ext_mark(14)}</a>
+</div>
+% endif
+<div class="fxl-helpbox">
+  <div>
+    <b>${fxl.attr.L('قبل التواصل', 'Before you contact us')}</b>
+    <p>${fxl.attr.L('قد تجد إجابة سؤالك أسرع في الأسئلة الشائعة.', 'You may find your answer faster in the frequently asked questions.')}</p>
+  </div>
+  <a class="fxl-btn-ghost" href="${help_url}">${fxl.attr.L('الأسئلة الشائعة', 'FAQ')}</a>
+</div>
+</%def>
+
+## Default cover: the entity colour with the program name, never a broken image or alt text. The name on the
+## cover is decoration (aria-hidden): the card or page prints the title next to it. A second, distinct
 ## candidate (image_fallback_url) is tried once when the first fails to load, before the default cover shows.
 <%def name="cover(program)">
 <%
@@ -89,9 +115,9 @@ has_fallback = isinstance(fallback_url, str) and bool(fallback_url) and fallback
 % if has_fallback:
   data-fallback="${fallback_url}"
 % endif
-  alt="" loading="lazy" onerror="var f=this.getAttribute('data-fallback');if(f){this.removeAttribute('data-fallback');this.src=f;return;}this.hidden=true;this.nextElementSibling.hidden=false;"/><span class="fxl-cv-def" hidden><i>${program['title']}</i></span>
+  alt="" loading="lazy" onerror="var f=this.getAttribute('data-fallback');if(f){this.removeAttribute('data-fallback');this.src=f;return;}this.hidden=true;this.nextElementSibling.hidden=false;"/><span class="fxl-cv-def" aria-hidden="true" hidden><i>${program['title']}</i></span>
 % else:
-<span class="fxl-cv-def"><i>${program['title']}</i></span>
+<span class="fxl-cv-def" aria-hidden="true"><i>${program['title']}</i></span>
 % endif
 </%def>
 

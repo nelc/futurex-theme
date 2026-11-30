@@ -3,7 +3,8 @@
 .fxl-static {
   padding-top: 32px;
 
-  .homeStaticPage.container { max-width: none; padding: 0; margin: 0; width: auto; }
+  // !important: indigo pads this container with !important on narrow screens, on top of the page gutter.
+  .homeStaticPage.container { max-width: none; padding: 0 !important; margin: 0; width: auto; }
   .platformMainWrap { padding-inline: 0; }
   .sectionWrapper__sectionHeading,
   .middleHeading h2 {
@@ -74,13 +75,71 @@
     min-height: 36px;
     font-size: 15px;
     font-weight: 500;
-    background: var(--muted-surface);
-    border: 1px solid var(--line);
+    background: var(--sunk);
+    border: 0;
     color: var(--n800);
     padding: 0 14px;
     border-radius: var(--r-sm);
   }
 }
+
+// Contact page: the contact cards (fx-learner _section_contact_info_v1.html), the entity site card and the
+// FAQ reminder (prototype .ctgrid / .ctcard / .helpbox).
+.fxl-ctgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(unquote("min(300px, 100%)"), 1fr));
+  gap: 16px;
+}
+
+.fxl-ctcard {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+
+  &.wide { margin-top: 16px; }
+
+  .cti {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--brand-soft);
+    color: var(--brand);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+  }
+
+  .ctt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .ctt small { color: var(--text-muted); font-size: 14px; }
+  .ctt b { font-size: clamp(15px, 4.2vw, 18px); font-weight: 700; color: var(--text); text-align: start; overflow-wrap: anywhere; }
+  .ctt b[dir="ltr"], .ctt b a[dir="ltr"] { unicode-bidi: plaintext; }
+  .ctt b a, .ctt b a:visited { color: inherit !important; text-decoration: none; }
+  .ctt b a:hover { text-decoration: underline; }
+}
+
+.fxl-helpbox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 40px;
+  padding: 20px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--muted-surface);
+
+  b { font-size: 17px; color: var(--text); }
+  p { margin: 2px 0 0; color: var(--text-muted); font-size: 15px; }
+}
+
+// Page not found: the two ways on, under the title band.
+.fxl-notfound { display: flex; flex-wrap: wrap; gap: 10px; padding-block: 32px 40px; }
 
 .fxl-sec-desc { margin: -8px 0 20px; color: var(--text-muted); }
 

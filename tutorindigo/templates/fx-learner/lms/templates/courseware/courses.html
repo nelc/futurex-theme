@@ -1,9 +1,10 @@
 ## fx-learner catalogue (brief 4.2): title band + breadcrumb, underline category tabs, type-to-filter search,
 ## the filter bar (learning mode, level, duration, certificate, registration status), result count, 3-col grid.
 ## Programs are rendered server-side (learner_theme helper, or the view's course list on older plugins) and
-## filtered client-side. The filter bar is always there with all five filters: each lists "All" plus the values
-## its programs have, and a filter no program has a value for is shown disabled. Cards and options match on
-## language-neutral codes (helpers.html facet_codes / catalog_facets). Tabs: every category the backend returns.
+## filtered client-side. The filter bar lists the filters that can narrow the list (a filter with fewer than two
+## options is left out); nothing ticked in a filter means all. Every ticked option also shows as a removable chip
+## next to the result count. Cards and options match on language-neutral codes (helpers.html facet_codes /
+## catalog_facets). Tabs: every category the backend returns.
 <%page expression_filter="h"/>
 <%inherit file="../main.html" />
 <%namespace name='static' file='../static_content.html'/>
@@ -46,15 +47,15 @@ count_words = {
       </label>
     </div>
 
+    % if facets:
     <div class="fxl-fbar" role="group" aria-label="${L('تصفية البرامج', 'Filter programs')}">
       <span class="fbar-l">${L('تصفية', 'Filter')}</span>
       % for facet in facets:
       <div class="fxl-fdd" data-fxl-facet="${facet['id']}">
-        <button type="button" class="fxl-fbtn" aria-haspopup="true" aria-expanded="false"${' disabled' if not facet['options'] else ''}>
+        <button type="button" class="fxl-fbtn" aria-haspopup="true" aria-expanded="false">
           <span class="v">${facet['name']}</span><em class="fc" hidden></em>${ui.icon('chev', 16)}
         </button>
         <div class="fxl-fpop" role="group" aria-label="${facet['name']}" hidden>
-          <label class="fopt"><input type="checkbox" value="" data-fxl-all checked/><span>${L('الكل', 'All')}</span><em>${len(programs)}</em></label>
           % for option in facet['options']:
           <label class="fopt"><input type="checkbox" value="${option['value']}"/><span>${option['label']}</span><em>0</em></label>
           % endfor
@@ -63,8 +64,12 @@ count_words = {
       % endfor
       <button type="button" class="fxl-lnk" data-fxl-clear hidden>${L('مسح الكل', 'Clear all')}</button>
     </div>
+    % endif
 
-    <div class="fxl-resbar"><div class="cnt" aria-live="polite" data-fxl-count>${fxl.attr.programs_text(len(programs))}</div></div>
+    <div class="fxl-resbar">
+      <div class="cnt${'' if programs else ' fxl-sr'}" aria-live="polite" data-fxl-count>${fxl.attr.programs_text(len(programs))}</div>
+      <div class="fxl-afilters" data-fxl-chips data-remove-label="${L('إزالة فلتر', 'Remove filter')}"></div>
+    </div>
 
     <div class="fxl-gridwrap">
       % if programs:
@@ -97,6 +102,7 @@ count_words = {
   var empty = root.querySelector('[data-fxl-empty]');
   var clear = root.querySelector('[data-fxl-clear]');
   var emptyClear = root.querySelector('[data-fxl-empty-clear]');
+  var chips = root.querySelector('[data-fxl-chips]');
   var state = { tab: 'all', q: '', f: {} };
 
   function countText(n) {
@@ -123,9 +129,11 @@ count_words = {
       card.hidden = !visible;
       if (visible) { shown += 1; }
     });
-    if (count) { count.textContent = countText(shown); }
+    // With nothing to show, the message box says so: the count line stays for screen readers only.
+    if (count) { count.textContent = countText(shown); count.classList.toggle('fxl-sr', shown === 0); }
     if (empty) { empty.hidden = shown !== 0; }
     var active = 0;
+    if (chips) { chips.textContent = ''; }
     facets.forEach(function (facet) {
       var id = facet.getAttribute('data-fxl-facet');
       var selected = state.f[id] || [];
@@ -134,12 +142,11 @@ count_words = {
       [].slice.call(facet.querySelectorAll('.fopt')).forEach(function (option) {
         var input = option.querySelector('input');
         var value = input.value;
-        var all = input.hasAttribute('data-fxl-all');
-        // "All" counts every program the other filters leave; it is the checked row while nothing is picked.
-        var n = all ? pool.length : pool.filter(function (card) { return card.getAttribute('data-' + id) === value; }).length;
-        input.checked = all ? !selected.length : selected.indexOf(value) !== -1;
+        var n = pool.filter(function (card) { return card.getAttribute('data-' + id) === value; }).length;
+        input.checked = selected.indexOf(value) !== -1;
         option.querySelector('em').textContent = n;
         option.classList.toggle('zero', !n && !input.checked);
+        if (input.checked && chips) { chips.appendChild(chip(id, value, option.querySelector('span').textContent)); }
       });
       var badge = facet.querySelector('.fc');
       badge.hidden = !selected.length;
@@ -147,11 +154,32 @@ count_words = {
       facet.querySelector('.fxl-fbtn').classList.toggle('on', selected.length > 0);
     });
     if (clear) { clear.hidden = !active; }
-    if (emptyClear) { emptyClear.hidden = !active && !state.q; }
+    if (emptyClear) { emptyClear.hidden = !active; }
   }
-  function clearAll(withSearch) {
+  // One removable chip per ticked option: "label ✕"; a click unticks that option.
+  function chip(id, value, label) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'fxl-afchip';
+    button.setAttribute('aria-label', chips.getAttribute('data-remove-label') + ' ' + label);
+    button.appendChild(document.createTextNode(label));
+    var mark = document.createElement('span');
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = '\u2715';
+    button.appendChild(mark);
+    button.addEventListener('click', function () {
+      var selected = state.f[id] || [];
+      var at = selected.indexOf(value);
+      if (at !== -1) { selected.splice(at, 1); }
+      render();
+      // The chip is gone: keep keyboard focus in the result bar (next chip, else the filter it came from).
+      var next = chips.querySelector('.fxl-afchip') || root.querySelector('[data-fxl-facet="' + id + '"] .fxl-fbtn');
+      if (next) { next.focus(); }
+    });
+    return button;
+  }
+  function clearAll() {
     Object.keys(state.f).forEach(function (id) { state.f[id] = []; });
-    if (withSearch && search) { search.value = ''; state.q = ''; }
     render();
   }
   function closeAll(except) {
@@ -198,7 +226,6 @@ count_words = {
     var pop = facet.querySelector('.fxl-fpop');
     state.f[id] = [];
     button.addEventListener('click', function () {
-      if (button.disabled) { return; }
       var open = pop.hidden;
       closeAll(facet);
       pop.hidden = !open;
@@ -208,13 +235,9 @@ count_words = {
     pop.addEventListener('change', function (event) {
       var input = event.target;
       var selected = state.f[id];
-      if (input.hasAttribute('data-fxl-all')) {
-        selected.length = 0; // "All" clears this filter; render() keeps it checked while nothing is picked
-      } else {
-        var at = selected.indexOf(input.value);
-        if (input.checked && at === -1) { selected.push(input.value); }
-        if (!input.checked && at !== -1) { selected.splice(at, 1); }
-      }
+      var at = selected.indexOf(input.value);
+      if (input.checked && at === -1) { selected.push(input.value); }
+      if (!input.checked && at !== -1) { selected.splice(at, 1); }
       render();
     });
     facet.addEventListener('keydown', function (event) {
@@ -224,8 +247,8 @@ count_words = {
   document.addEventListener('mousedown', function (event) {
     if (!event.target.closest || !event.target.closest('.fxl-fdd')) { closeAll(null); }
   });
-  if (clear) { clear.addEventListener('click', function () { clearAll(false); }); }
-  if (emptyClear) { emptyClear.querySelector('button').addEventListener('click', function () { clearAll(true); }); }
+  if (clear) { clear.addEventListener('click', clearAll); }
+  if (emptyClear) { emptyClear.querySelector('button').addEventListener('click', clearAll); }
   var wanted = new URL(window.location.href).searchParams.get('tab');
   var wantedTab = tabs.filter(function (t) { return t.getAttribute('data-fxl-tab') === wanted; })[0];
   if (wantedTab) { wantedTab.click(); } else { render(); }

@@ -105,14 +105,11 @@
   box-shadow: none;
   text-shadow: none;
 
-  &:hover:not(:disabled) { background: var(--sunk); color: var(--text); }
+  &:hover:not(:disabled) { background: var(--sunk); border-color: var(--line); color: var(--text); }
   .v { font-weight: 600; }
   svg { flex: 0 0 auto; color: var(--text-muted); }
   &.on, &.on:hover:not(:disabled) { border-color: var(--brand); background: var(--brand-soft); }
   &.on .v { color: var(--brand); }
-
-  // A filter none of the listed programs has a value for: shown, not usable.
-  &:disabled { opacity: .45; cursor: not-allowed; color: var(--text-faint); }
 
   .fc {
     font-style: normal;
@@ -208,6 +205,29 @@
   min-height: 32px;
 
   .cnt { font-size: 14px; color: var(--text-muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+}
+
+// One removable chip per ticked filter option, next to the result count (prototype .afchip).
+.fxl-afilters { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.fxl-afchip {
+  font: inherit;
+  font-family: var(--font);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+
+  span { font-size: 11px; opacity: .8; }
+  &:hover:not(:disabled) { background: color-mix(in srgb, var(--brand) 18%, var(--surface)); color: var(--brand); }
 }
 
 .fxl-gridwrap { padding-top: 24px; }
