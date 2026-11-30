@@ -130,6 +130,12 @@ body {
   *, *::before, *::after { box-sizing: border-box; }
 }
 
+// The skip link sits above the header, outside the three regions the shared focus and link rules cover, so it
+// states its own: the same ring (2px solid text colour, 2px offset), no animated outline (`a.` matches the weight
+// of the platform's `a:not(.btn) { transition: all }`), and a text colour the platform's
+// `a:not(.btn):focus { color }` cannot replace.
+a.fxl-skip, a.fxl-skip:visited { transition: none; }
+
 .fxl-skip {
   position: absolute;
   inset-inline-start: -9999px;
@@ -140,8 +146,10 @@ body {
     margin: 8px;
     padding: 8px 14px;
     background: var(--brand);
-    color: var(--on-brand);
+    color: var(--on-brand) !important;
     border-radius: var(--r-sm);
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
   }
 }
 
@@ -255,7 +263,8 @@ body {
   }
 
   h1 { margin: 6px 0 0; font-size: clamp(28px, 3.6vw, 44px); font-weight: 600; line-height: 1.25; }
-  p { margin: 0; color: var(--text-muted); font-size: clamp(16px, 1.5vw, 18px); max-width: 640px; }
+  // :where keeps the weight at (0,1,1); the notice is left out so its own colour and size (.fxl-note) apply.
+  p:where(:not(.fxl-note)) { margin: 0; color: var(--text-muted); font-size: clamp(16px, 1.5vw, 18px); max-width: 640px; }
 
   @media (max-width: $fxl-bp-medium) {
     > .fxl-wrap { padding-block: 16px 24px; }

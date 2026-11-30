@@ -621,10 +621,12 @@ def from_course(course, tab_ids_by_course=None):
     course_id = str(course.id)
     try:
         enrollment_start = course.enrollment_start
+        # Same precedence as the plugin: closed, (full,) by invitation, upcoming, open.
+        invited = getattr(course, 'invitation_only', False) is True
         if course.is_enrollment_open():
-            status = 'invite_only' if getattr(course, 'invitation_only', False) is True else 'open'
+            status = 'invite_only' if invited else 'open'
         elif enrollment_start and enrollment_start > timezone.now():
-            status = 'upcoming'
+            status = 'invite_only' if invited else 'upcoming'
         else:
             status = 'closed'
     except Exception:

@@ -6,6 +6,7 @@ stubs for the platform modules and for the platform's own templates; no Open edX
 Run:  python -m unittest discover -s tests -v      (needs `pip install mako`)
 """
 
+import datetime
 import re
 import sys
 import tempfile
@@ -198,6 +199,32 @@ class RegistrationStateTest(ThemeCase):
         del Course.invitation_only  # an overview without the field
         self.assertEqual(helpers.from_course(Course())["status"], "open")
 
+    def test_view_fallback_puts_invitation_before_upcoming(self):
+        helpers = self.env()
+        now = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+        soon = now + datetime.timedelta(days=7)
+        patcher = mock.patch.object(helpers.timezone, "now", lambda: now)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        class Course:
+            id = COURSE_A
+            display_name_with_default = "Course"
+            course_image_url = effort = start = None
+            enrollment_start = soon
+            invitation_only = True
+
+            def is_enrollment_open(self):
+                return False
+
+        self.assertEqual(helpers.from_course(Course())["status"], "invite_only")
+        Course.invitation_only = False
+        item = helpers.from_course(Course())
+        self.assertEqual((item["status"], item["start_date"]), ("upcoming", soon.isoformat()))
+        Course.invitation_only = True
+        Course.enrollment_start = None  # registration over: closed wins over the invitation
+        self.assertEqual(helpers.from_course(Course())["status"], "closed")
+
     def test_home_features_open_then_invitation_then_upcoming(self):
         helpers = self.env()
         programs = [program("c1", status="closed"), program("c2", status="upcoming"), program("c3", status="full"),
@@ -249,10 +276,20 @@ class ProgramPageTest(ThemeCase):
                 # the details panel carries the state; the page head does not repeat it above the notice
                 self.assertEqual(html.count('<span class="fxl-state invite">%s</span>' % badge), 1)
 
-    def test_an_older_plugin_reporting_open_still_shows_the_invitation_state(self):
-        html = self.about(program(COURSE_A, status="open"), invitation_only=True, can_enroll=False)
-        self.assertIn('<span class="fxl-state invite">بدعوة فقط</span>', html)
-        self.assertNotIn("التسجيل مفتوح", html)
+    def test_an_older_plugin_reporting_open_or_upcoming_still_shows_the_invitation_state(self):
+        for status in ("open", "upcoming"):
+            with self.subTest(status=status):
+                html = self.about(program(COURSE_A, status=status, start_date="2030-01-01T00:00:00+00:00"),
+                                  invitation_only=True, can_enroll=False)
+                self.assertIn('<span class="fxl-state invite">بدعوة فقط</span>', html)
+                self.assertEqual(html.count('<p class="fxl-note" role="note">'), 1)
+                self.assertNotIn("التسجيل مفتوح", html)
+                self.assertNotIn("fxl-state soon", html)
+        # closed and full stay as the plugin reports them
+        for status in ("closed", "full"):
+            with self.subTest(status=status):
+                html = self.about(program(COURSE_A, status=status), invitation_only=True, can_enroll=False)
+                self.assertNotIn("fxl-state invite", html)
 
     def test_an_invited_learner_keeps_the_register_button_and_sees_the_state(self):
         html = self.about(program(COURSE_A, status="invite_only"), user=LEARNER, invitation_only=True, can_enroll=True)
@@ -762,6 +799,23 @@ class SassRulesTest(unittest.TestCase):
         self.assertIsNotNone(found)
         self.assertNotIn("all", found.group(1))
         self.assertNotIn("outline", found.group(1))
+
+    def test_the_skip_link_has_the_shared_focus_ring_and_readable_text(self):
+        base = self.sass("_base.scss")
+        self.assertIn("a.fxl-skip, a.fxl-skip:visited { transition: none; }", base)
+        focus = self.rule("_base.scss", ".fxl-skip")
+        for text in ("outline: 2px solid var(--text);", "outline-offset: 2px;", "color: var(--on-brand) !important;"):
+            self.assertIn(text, focus)
+        shared = re.search(r"^\.fxl-main, \.fxl-header, \.fxl-footer \{\s*:focus-visible \{([^}]*)\}", base, re.M)
+        self.assertIn("outline: 2px solid var(--text); outline-offset: 2px;", shared.group(1))
+
+    def test_the_title_band_leaves_the_notice_its_own_text_style(self):
+        note = self.rule("_base.scss", ".fxl-note")
+        for text in ("color: var(--info-fg);", "font-size: 14px;", "line-height: 1.7;", "background: var(--info-bg);"):
+            self.assertIn(text, note)
+        head = self.rule("_base.scss", ".fxl-phead")
+        self.assertIn("p:where(:not(.fxl-note)) {", head)
+        self.assertIsNone(re.search(r"^\s*p \{", head, re.M))
 
     def test_the_search_box_has_one_focus_ring(self):
         self.assertIn(".fxl-main .fxl-searchbox input:focus-visible { outline: 0; border-radius: 0; }",

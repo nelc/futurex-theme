@@ -115,8 +115,8 @@ course_home = fxl.attr.course_home(course.id, course_target, learning_url)
 <%
 L = fxl.attr.L
 program = fxl.attr.program(request, course)
-## A plugin that does not know the invitation state yet reports such a program as open: the view knows.
-if invitation_only and program.get('status') == 'open':
+## A plugin that does not know the invitation state yet reports such a program as open or upcoming: the view knows.
+if invitation_only and program.get('status') in ('open', 'upcoming'):
     program = dict(program, status='invite_only')
 is_enrolled = bool(user.is_authenticated and (registered or program.get('enrolled') is True))
 status_text, status_class = fxl.attr.status_info(program, enrolled=is_enrolled)
