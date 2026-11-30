@@ -1,5 +1,6 @@
 ## mako
-## indigo's head-extra (fx_head_extra + css overrides), then the fx-learner brand token. --brand is always
+## indigo's head-extra (fx_head_extra + css overrides), then the fx-learner brand tokens. --brand-hover is the
+## brand's hover shade as a plain hex (the design's #166A45 for the design green). --brand is always
 ## printed: the tenant's own visual_identity primary colour, else the design green (#1B8354); a colour the
 ## designer saved by itself (its stock purple/blue) is not a tenant choice. Indigo's runtime colour variables,
 ## which fx_head_extra prints with purple/blue defaults and which the pages fx-learner does not redesign still
@@ -18,6 +19,7 @@ fxl_colors = fxl.attr.brand_colors(fx_static.get_fx_config_value('visual_identit
 <style>
 html:root {
   --brand: ${fxl_colors['brand']};
+  --brand-hover: ${fxl_colors['hover']};
   --fx-2025-indigo-purple-color: var(--brand);
   --fx-2025-indigo-purple-heart: ${fxl_colors['heading'] or 'var(--brand-hover)'};
   --fx-2025-indigo-btn-primary: ${fxl_colors['button'] or 'var(--brand)'};

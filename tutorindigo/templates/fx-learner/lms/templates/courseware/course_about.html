@@ -4,7 +4,9 @@
 ## The Studio overview (which carries the "تنبيهات هامة" notice box, description, objectives and skills as
 ## authored) is rendered as-is inside the body.
 ## Sidebar rows come from get_learner_theme_program(); start/end dates are not shown (the start date appears as
-## the status badge while registration has not opened yet).
+## the status badge while registration has not opened yet). An enrolled learner sees "Enrolled" as the state.
+## An invitation-only program shows the "By invitation" state and, to a visitor who was not invited, an
+## information notice where the button would be (never a disabled button).
 <%page expression_filter="h"/>
 <%namespace name='static' file='../static_content.html'/>
 <%namespace name='fxl' file='/fx_learner/helpers.html'/>
@@ -68,7 +70,8 @@ log = logging.getLogger(__name__)
 
 <%block name="pagetitle">${course.display_name_with_default}</%block>
 
-## The enrolment call to action, in the platform's states (same order as indigo's template).
+## The enrolment call to action, in the platform's states (same order as indigo's template). side=True is the
+## copy under the details panel: it repeats buttons only, the invitation notice is printed once (page head).
 <%def name="cta(side=False, learning_url='')">
 <%
 side_class = ' side-cta' if side else ''
@@ -78,24 +81,31 @@ course_home = fxl.attr.course_home(course.id, course_target, learning_url)
   % if show_courseware_link:
   <a href="${course_home}" class="fxl-btn-primary${side_class}">${fxl.attr.L('أكمل التعلّم', 'Continue learning')}</a>
   % else:
-  <a href="${fxl.attr.learner_urls()['my']}" class="fxl-btn-ghost${side_class}">${_("Already Enrolled")}<span aria-hidden="true">·</span>${fxl.attr.L('برامجي', 'My programs')}${ui.arrow(16)}</a>
+  <a href="${fxl.attr.learner_urls()['my']}" class="fxl-btn-ghost${side_class}">${fxl.attr.L('مسجّل', 'Enrolled')}<span aria-hidden="true">·</span>${fxl.attr.L('برامجي', 'My programs')}${ui.arrow(16)}</a>
   % endif
 % elif is_course_full:
   <span class="fxl-btn-primary is-disabled${side_class}" aria-disabled="true">${fxl.attr.L('اكتمل العدد', 'Fully booked')}</span>
 % elif invitation_only and not can_enroll:
-  <span class="fxl-btn-primary is-disabled${side_class}" aria-disabled="true">${_("Enrollment in this course is by invitation only")}</span>
+  % if not side:
+  <p class="fxl-note" role="note">${fxl.attr.L('التسجيل في هذا البرنامج بدعوة فقط', 'Enrollment in this program is by invitation only')}</p>
+  % endif
 % elif not is_shib_course and not can_enroll:
   <span class="fxl-btn-primary is-disabled${side_class}" aria-disabled="true">${ui.icon('lock', 16)}${fxl.attr.L('التسجيل مغلق', 'Registration closed')}</span>
 % elif allow_anonymous:
   % if show_courseware_link:
-  <a href="${course_home}" class="fxl-btn-primary${side_class}">${_("View Course")}</a>
+  <a href="${course_home}" class="fxl-btn-primary${side_class}">${fxl.attr.L('عرض البرنامج', 'View program')}</a>
   % endif
 % else:
   <%
-    reg_href = ecommerce_checkout_link if ecommerce_checkout else "#"
+    ## A link only when there is a real checkout address; plain enrolment is an action (the hidden form), so a button.
+    reg_href = ecommerce_checkout_link if ecommerce_checkout and isinstance(ecommerce_checkout_link, str) else ""
     href_class = "add-to-cart" if single_paid_mode else "register"
   %>
+  % if reg_href.strip():
   <a href="${reg_href}" class="fxl-btn-primary ${href_class}${side_class}">${fxl.attr.L('سجّل الآن', 'Register now')}</a>
+  % else:
+  <button type="button" class="fxl-btn-primary ${href_class}${side_class}">${fxl.attr.L('سجّل الآن', 'Register now')}</button>
+  % endif
   % if not side:
   <div id="register_error"></div>
   % endif
@@ -105,7 +115,15 @@ course_home = fxl.attr.course_home(course.id, course_target, learning_url)
 <%
 L = fxl.attr.L
 program = fxl.attr.program(request, course)
-status_text, status_class = fxl.attr.status_info(program)
+## A plugin that does not know the invitation state yet reports such a program as open or upcoming: the view knows.
+if invitation_only and program.get('status') in ('open', 'upcoming'):
+    program = dict(program, status='invite_only')
+is_enrolled = bool(user.is_authenticated and (registered or program.get('enrolled') is True))
+status_text, status_class = fxl.attr.status_info(program, enrolled=is_enrolled)
+## The page head repeats the state only when it adds something to the button or notice under it.
+head_state = bool(status_text) and not is_enrolled and program.get('status') != 'open' and not (
+    program.get('status') == 'invite_only' and not can_enroll
+)
 
 effort_text = fxl.attr.hours_text(program.get('effort_hours'))
 if not effort_text:
@@ -122,7 +140,8 @@ else:
 
 price_text = ''
 if course_price and is_cosmetic_price_enabled:
-    price_text = course_price
+    ## The platform's own word for a free course is spelled differently from the theme's: one spelling.
+    price_text = L('مجانًا', 'Free') if course_price == _('Free') else course_price
 else:
     price_text = fxl.attr.price_text(program)
 
@@ -174,7 +193,7 @@ cover_program = dict(
       <div class="fxl-detail-top">
         <div class="head">
           <h1>${course.display_name_with_default}</h1>
-          % if status_text and program.get('status') != 'open':
+          % if head_state:
           <div class="fxl-badges"><span class="fxl-state ${status_class}">${status_text}</span></div>
           % endif
           ${cta(learning_url=program.get('learning_url'))}
@@ -223,7 +242,7 @@ cover_program = dict(
           % if prereq_items:
           <div class="fxl-prereq">
             <h3>${_("Prerequisites")}</h3>
-            <p class="tip">${_("You must complete the following courses first:")}</p>
+            <p class="tip">${L('يجب إكمال البرامج التالية أولًا:', 'Complete these programs first:')}</p>
             <ul>
               % for prereq_key, prereq_name, prereq_is_done in prereq_items:
               <li class="${'is-completed' if prereq_is_done else ''}">

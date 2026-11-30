@@ -57,6 +57,58 @@ def tr(value):
     return ''
 
 
+def tr_lang(value):
+    """A tenant-config {ar, en, ...} dict in the CURRENT language only ('' when the tenant wrote none for it)."""
+    text = value.get(lang()) if isinstance(value, dict) else None
+    return text.strip() if isinstance(text, str) else ''
+
+
+# English for the pages every tenant has, used when the tenant saved a link title in Arabic only: by the link's
+# `page` key, and by the Arabic title for a link that is an external address (the trainee guide has no page key).
+_KNOWN_PAGE_EN = {
+    'home': 'Home',
+    'courses': 'Training programs',
+    'about-us': 'About the platform',
+    'contact-us': 'Contact us',
+    'faq': 'FAQ',
+    'terms': 'Terms and conditions',
+    'privacy': 'Privacy policy',
+}
+_KNOWN_TITLE_EN = {
+    'الرئيسية': 'Home',
+    'البرامج التدريبية': 'Training programs',
+    'عن المنصة': 'About the platform',
+    'تواصل معنا': 'Contact us',
+    'الأسئلة الشائعة': 'FAQ',
+    'الشروط والأحكام': 'Terms and conditions',
+    'سياسة الخصوصية': 'Privacy policy',
+    'دليل المتدرب': 'Trainee guide',
+}
+# Arabic diacritics (tashkeel) and the tatweel, dropped before a title is looked up.
+_AR_MARKS = re.compile('[\u064b-\u0652\u0670\u0640]')
+
+
+def link_title(link):
+    """The text of a tenant header/footer link: the tenant's title for the current language; else, in English,
+    the theme's own English when the link is a known page; else the tenant's title in another language."""
+    title = link.get('link_title') if isinstance(link, dict) else None
+    own = title.strip() if isinstance(title, str) else tr_lang(title)
+    if own:
+        return own
+    if not isinstance(title, dict):
+        return ''
+    if lang() == 'en':
+        arabic = title.get('ar') if isinstance(title.get('ar'), str) else ''
+        known = _KNOWN_PAGE_EN.get(link.get('page')) or _KNOWN_TITLE_EN.get(' '.join(_AR_MARKS.sub('', arabic).split()))
+        if known:
+            return known
+    for code in ('ar', 'en', 'fr'):
+        text = title.get(code)
+        if isinstance(text, str) and text.strip():
+            return text.strip()
+    return ''
+
+
 # Text the theme designer saves by itself, which no tenant wrote: its "enter the ... here" instructions (any
 # language field), and English section names found in the Arabic field (the designer edits the Arabic field
 # first, so an English default typed or seeded there is not an Arabic title). Compared case-insensitively
@@ -142,8 +194,26 @@ def _own_color(visual_identity, color_type):
     return '' if found.lower() == _STOCK_COLORS.get(color_type) else found
 
 
+# The design's hover shade of the default brand colour (the prototype's --p700).
+DEFAULT_BRAND_HOVER = '#166A45'
+
+
+def darken(color, keep=0.82):
+    """A #rgb / #rrggbb colour mixed with black in sRGB, `keep` of the colour kept, as #rrggbb ('' when not a
+    hex). The same result as CSS color-mix(in srgb, color 82%, #000), but a plain hex: a transition between two
+    hex colours has no in-between colour space to report."""
+    if not isinstance(color, str) or not _HEX_COLOR.match(color):
+        return ''
+    digits = color[1:]
+    if len(digits) == 3:
+        digits = ''.join(char * 2 for char in digits)
+    return '#' + ''.join('%02x' % int(int(digits[i:i + 2], 16) * keep + 0.5) for i in (0, 2, 4))
+
+
 def brand_colors(visual_identity):
-    """The colours head-extra prints: {'brand', 'heading', 'button'}.
+    """The colours head-extra prints: {'brand', 'hover', 'heading', 'button'}.
+
+    hover is the brand's hover shade as a hex: the design's own for the design green, else the brand darkened.
 
     brand is never empty: the plugin's effective brand colour when it has one (the same value the MFE shell
     and the learning MFE get), else the tenant's own primary colour, else the design green. heading and button
@@ -158,8 +228,10 @@ def brand_colors(visual_identity):
             log.exception('fx-learner: get_effective_brand_color failed; reading the colour in the theme')
         if not isinstance(brand, str) or not _HEX_COLOR.match(brand):
             brand = ''
+    brand = brand or _own_color(visual_identity, 'primary_color') or DEFAULT_BRAND_COLOR
     return {
-        'brand': brand or _own_color(visual_identity, 'primary_color') or DEFAULT_BRAND_COLOR,
+        'brand': brand,
+        'hover': DEFAULT_BRAND_HOVER if brand.lower() == DEFAULT_BRAND_COLOR.lower() else darken(brand),
         'heading': _own_color(visual_identity, 'heading_color'),
         'button': _own_color(visual_identity, 'button_color'),
     }
@@ -192,6 +264,48 @@ def entity(platform_name=''):
         'help_link': ident.get('help_link') if isinstance(ident.get('help_link'), dict) else {},
         'logo_url': logo if isinstance(logo, str) else '',
     }
+
+
+def site_name(platform_name=''):
+    """The tenant's site name in the page language (theme_v2 platform_settings.site_name), for the tab title and
+    the copyright line. A language the tenant wrote no name for gets the platform name, which is the tenant's
+    name in its main language; never another tenant-independent name."""
+    settings_cfg = cfg('platform_settings', {})
+    names = settings_cfg.get('site_name') if isinstance(settings_cfg, dict) else None
+    return tr_lang(names) or (platform_name or '').strip() or tr(names).strip()
+
+
+def copyright_text(footer_cfg, platform_name=''):
+    """The footer's copyright line: the tenant's own text, else the same fallback line the learner pages print."""
+    own = tr(footer_cfg.get('copyrights_text')) if isinstance(footer_cfg, dict) else ''
+    if own.strip():
+        return own.strip()
+    name = entity(platform_name)['short_name'] or site_name(platform_name)
+    year = date.today().year
+    return L(f'جميع الحقوق محفوظة © {year} {name}', f'All rights reserved © {year} {name}').strip()
+
+
+SOCIAL_LABELS = {
+    'x': 'X', 'twitter': 'X', 'youtube': 'YouTube', 'linkedin': 'LinkedIn', 'instagram': 'Instagram',
+    'facebook': 'Facebook', 'snapchat': 'Snapchat', 'tiktok': 'TikTok', 'telegram': 'Telegram',
+    'whatsapp': 'WhatsApp',
+}
+
+
+def social_label(provider):
+    return SOCIAL_LABELS.get(provider, provider if isinstance(provider, str) else '')
+
+
+def help_url(resolve_links):
+    """Where "Help" goes (account menu, contact page): the tenant's entity_identity.help_link, else its FAQ page.
+    resolve_links is the theme's link resolver (fx_static.get_fx_link_sections)."""
+    help_cfg = entity()['help_link'] or {'page': 'faq'}
+    try:
+        links = resolve_links([dict(help_cfg)]) or []
+    except Exception:
+        log.exception('fx-learner: the help link could not be resolved')
+        links = []
+    return (safe_url(links[0].get('link')) if links else '') or '/faq'
 
 
 def home_tabs():
@@ -290,7 +404,11 @@ def date_text(value):
     return text
 
 
-def status_info(program):
+def status_info(program, enrolled=False):
+    """(text, css class) of a program's registration state badge. enrolled: the visitor is enrolled, so the
+    public state does not concern them. A state this theme does not know gives ('', ''): no badge."""
+    if enrolled:
+        return L('مسجّل', 'Enrolled'), 'ok'
     status = program.get('status')
     if status == 'open':
         return L('التسجيل مفتوح', 'Registration open'), 'ok'
@@ -303,6 +421,8 @@ def status_info(program):
         return L('اكتمل العدد', 'Fully booked'), 'warn'
     if status == 'closed':
         return L('التسجيل مغلق', 'Registration closed'), 'off'
+    if status == 'invite_only':
+        return L('بدعوة فقط', 'By invitation'), 'invite'
     return '', ''
 
 
@@ -323,13 +443,13 @@ def mode_label(mode):
 
 
 def duration_code(hours):
-    """The duration filter code of a program: le3, 4to5, ge6, or '' when the hours are unknown."""
+    """The duration filter code of a program: le3, 4to5, ge6, or none when the hours are unknown."""
     try:
         value = float(hours)
     except (TypeError, ValueError):
-        return ''
+        return 'none'
     if not value > 0:
-        return ''
+        return 'none'
     if value <= 3:
         return 'le3'
     if value <= 5:
@@ -342,11 +462,8 @@ def duration_label(code):
         'le3': L('3 ساعات أو أقل', '3 hours or less'),
         '4to5': L('4 – 5 ساعات', '4 – 5 hours'),
         'ge6': L('6 ساعات فأكثر', '6 hours or more'),
+        'none': L('غير محددة', 'Not specified'),
     }.get(code, '')
-
-
-def duration_bucket(hours):
-    return duration_label(duration_code(hours))
 
 
 def certificate_code(has_certificate):
@@ -371,6 +488,7 @@ def status_label(status):
         'upcoming': L('يبدأ قريبًا', 'Starting soon'),
         'full': L('اكتمل العدد', 'Fully booked'),
         'closed': L('التسجيل مغلق', 'Registration closed'),
+        'invite_only': L('بدعوة فقط', 'By invitation'),
     }.get(status, '')
 
 
@@ -380,9 +498,9 @@ def status_label(status):
 FACETS = (
     ('mode', ('self_paced', 'instructor_led', 'blended')),
     ('level', ('basic', 'intermediate', 'advanced')),
-    ('dur', ('le3', '4to5', 'ge6')),
+    ('dur', ('le3', '4to5', 'ge6', 'none')),
     ('cert', ('yes', 'no')),
-    ('status', ('open', 'upcoming', 'full', 'closed')),
+    ('status', ('open', 'invite_only', 'upcoming', 'full', 'closed')),
 )
 
 
@@ -400,8 +518,9 @@ def facet_codes(program):
 
 
 def catalog_facets(programs):
-    """The catalogue filter bar: always the five filters, each with the options its programs actually have
-    (fixed order). A filter with no option at all is still listed; the page renders it disabled."""
+    """The catalogue filter bar: the filters that can narrow the list, each with the options its programs
+    actually have (fixed order). A filter with fewer than two options is left out: one option (or none) cannot
+    filter anything. Nothing selected in a filter means all."""
     names = {
         'mode': L('نمط التعلّم', 'Learning mode'),
         'level': L('المستوى', 'Level'),
@@ -421,7 +540,7 @@ def catalog_facets(programs):
         for facet_id, code in facet_codes(item).items():
             if code:
                 present[facet_id].add(code)
-    return [
+    facets = [
         {
             'id': facet_id,
             'name': names[facet_id],
@@ -429,6 +548,7 @@ def catalog_facets(programs):
         }
         for facet_id, codes in FACETS
     ]
+    return [facet for facet in facets if len(facet['options']) >= 2]
 
 
 def currency_label(currency):
@@ -501,10 +621,12 @@ def from_course(course, tab_ids_by_course=None):
     course_id = str(course.id)
     try:
         enrollment_start = course.enrollment_start
+        # Same precedence as the plugin: closed, (full,) by invitation, upcoming, open.
+        invited = getattr(course, 'invitation_only', False) is True
         if course.is_enrollment_open():
-            status = 'open'
+            status = 'invite_only' if invited else 'open'
         elif enrollment_start and enrollment_start > timezone.now():
-            status = 'upcoming'
+            status = 'invite_only' if invited else 'upcoming'
         else:
             status = 'closed'
     except Exception:
@@ -531,6 +653,30 @@ def from_course(course, tab_ids_by_course=None):
         'price': None,
         '_fallback': True,
     }
+
+
+def featured(programs, limit=3):
+    """The home page's featured programs: the ones a visitor can still join, registration open first, then
+    by invitation, then starting soon."""
+    order = ('open', 'invite_only', 'upcoming')
+    picked = [p for status in order for p in programs or [] if p.get('status') == status]
+    return picked[:limit]
+
+
+def is_new_tab(link):
+    """True when a resolved tenant link (fx_static.get_fx_link_sections) opens in a new tab."""
+    return bool(link.get('new_tab')) if isinstance(link, dict) else False
+
+
+def is_external(url, host=''):
+    """True when a link target leaves this site: an http(s) address on another host."""
+    try:
+        parsed = urlparse(url if isinstance(url, str) else '')
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in ('http', 'https') or not parsed.netloc:
+        return False
+    return _site_host(parsed.netloc) != _site_host(host)
 
 
 def _tab_ids_by_course(tabs):

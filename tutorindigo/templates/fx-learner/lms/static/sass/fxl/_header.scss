@@ -221,7 +221,9 @@
 }
 
 @media (max-width: $fxl-bp-small) {
-  .fxl-acct-btn .nm, .fxl-acct-btn > svg, .fxl-lang-btn .txt { display: none; }
+  .fxl-acct-btn > svg, .fxl-lang-btn .txt { display: none; }
+  // The first name is the button's accessible name: hidden from sight on phones, still read out.
+  .fxl-acct-btn .nm { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
   .fxl-acct-btn { padding: 0 6px; }
   .fxl-logo .nm { max-width: 46vw; }
   .fxl-logo .nm .t { font-size: 14px; }
