@@ -874,14 +874,14 @@ def _hero_program(request, course_id):
         return None
 
 
-def hero_has_content(slide):
+def hero_has_content(request, slide):
     """False for a slide the tenant never filled: no title, text or tag of its own (the designer's "enter
-    the title here" defaults do not count), no image and no program. Such a slide is not shown."""
+    the title here" defaults do not count), no image and no program (a course id that gives no program does
+    not count: such a slide would have nothing to show). Such a slide is not shown."""
     if any(tr_real(slide.get(key)).strip() for key in ('title', 'description', 'tag', 'meta')):
         return True
     image = slide.get('hero_image')
-    course_id = slide.get('course_id')
-    return bool((isinstance(image, str) and image.strip()) or (isinstance(course_id, str) and course_id.strip()))
+    return bool((isinstance(image, str) and image.strip()) or _hero_program(request, slide.get('course_id')))
 
 
 def program_meta(program):

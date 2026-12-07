@@ -508,13 +508,29 @@ class TenantTitlesTest(HelpersTestCase):
         helpers = self.load(lang="ar")
         stock = {"title": {"ar": "أدخل العنوان هنا", "en": "Enter the title here"},
                  "description": {"ar": "أدخل الوصف هنا", "en": "Enter the description here"}}
-        self.assertFalse(helpers.hero_has_content(stock))
-        self.assertFalse(helpers.hero_has_content({}))
-        self.assertFalse(helpers.hero_has_content(dict(stock, hero_image="  ", course_id=None)))
-        self.assertTrue(helpers.hero_has_content(dict(stock, hero_image="/a.png")))
-        self.assertTrue(helpers.hero_has_content(dict(stock, course_id=COURSE_A)))
-        self.assertTrue(helpers.hero_has_content(dict(stock, title={"ar": "مرحبًا"})))
-        self.assertTrue(helpers.hero_has_content({"description": {"en": "Welcome"}}))
+        request = object()
+        self.assertFalse(helpers.hero_has_content(request, stock))
+        self.assertFalse(helpers.hero_has_content(request, {}))
+        self.assertFalse(helpers.hero_has_content(request, dict(stock, hero_image="  ", course_id=None)))
+        self.assertTrue(helpers.hero_has_content(request, dict(stock, hero_image="/a.png")))
+        self.assertTrue(helpers.hero_has_content(request, dict(stock, title={"ar": "مرحبًا"})))
+        self.assertTrue(helpers.hero_has_content(request, {"description": {"en": "Welcome"}}))
+
+    def test_a_hero_slide_whose_course_gives_no_program_is_not_shown(self):
+        request = object()
+        slide = {"course_id": COURSE_A}
+        self.assertFalse(self.load(lang="ar").hero_has_content(request, slide))  # no plugin helper
+        known = {COURSE_A: program(COURSE_A)}
+
+        def failing(request, course_id):
+            raise ValueError(course_id)
+
+        for helper, shown in ((lambda request, course_id: known.get(course_id), True),
+                              (lambda request, course_id: None, False), (failing, False)):
+            helpers = self.load(types.SimpleNamespace(get_learner_theme_program=helper), lang="ar")
+            with mock.patch.object(helpers.log, "exception"):
+                self.assertEqual(helpers.hero_has_content(request, slide), shown)
+                self.assertTrue(helpers.hero_has_content(request, dict(slide, hero_image="/a.png")))
 
 
 def identity(**colors):
@@ -734,6 +750,15 @@ class PageRenderTest(HelpersTestCase):
         html = self.home([dict(slide, primary_button=button)], "en")
         self.assertEqual(html.count('class="acts"'), 1)
         self.assertIn('<a class="fxl-cta" href="/courses" >See programs</a>', html)
+
+    def test_home_hero_drops_a_slide_whose_course_gives_no_program(self):
+        gone = {"type": "hero_section_v1", "visible": True, "course_id": "course-v1:org+gone+run"}
+        real = {"type": "hero_section_v1", "visible": True, "title": {"en": "Welcome"}}
+        self.assertNotIn("fxl-hero", self.home([gone], "en").split("<script>")[0])
+        html = self.home([gone, real], "en")
+        self.assertEqual(html.count('class="fxl-slide'), 1)
+        self.assertIn('<section class="fxl-hero is-single"', html)
+        self.assertIn('<h1 class="h1">Welcome</h1>', html)
 
     def test_home_shows_the_picked_programs_in_the_picked_order(self):
         catalog = [program("course-v1:org+%s+run" % code, status=status)

@@ -14,7 +14,7 @@ L = fxl.attr.L
 tr = fxl.attr.tr
 slides = [
     slide for slide in fxl.attr.page_sections('pages_home', 'hero_section_v1')
-    if fxl.attr.hero_has_content(slide)
+    if fxl.attr.hero_has_content(request, slide)
 ]
 featured_sections = fxl.attr.page_sections('pages_home', 'featured_courses_v1')
 featured = []
