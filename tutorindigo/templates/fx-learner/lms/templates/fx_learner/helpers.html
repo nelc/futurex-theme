@@ -655,9 +655,16 @@ def from_course(course, tab_ids_by_course=None):
     }
 
 
-def featured(programs, limit=3):
-    """The home page's featured programs: the ones a visitor can still join, registration open first, then
-    by invitation, then starting soon."""
+def featured(programs, limit=3, picked_ids=None):
+    """The home page's featured programs. picked_ids (the section's 'featured_course_ids') is the tenant's own
+    choice: those programs in that order, whatever their registration state, ids no longer in the catalogue
+    dropped. With nothing picked, or none of the picked left: the ones a visitor can still join, registration
+    open first, then by invitation, then starting soon."""
+    if isinstance(picked_ids, list):
+        by_id = {p.get('id'): p for p in programs or []}
+        ids = [i for i in dict.fromkeys(i for i in picked_ids if isinstance(i, str)) if i in by_id]
+        if ids:
+            return [by_id[i] for i in ids][:limit]
     order = ('open', 'invite_only', 'upcoming')
     picked = [p for status in order for p in programs or [] if p.get('status') == status]
     return picked[:limit]
@@ -895,7 +902,8 @@ def hero_slide(request, slide, resolve_links):
     resolve_links is the theme's link resolver (fx_static.get_fx_link_sections): it turns {'page', 'custom_url',
     'new_tab'} entries into entries with a 'link', dropping unknown pages. The result never raises:
     {'meta': str, 'buttons': [{'label', 'href', 'new_tab', 'kind'}]} with kind 'primary' or 'secondary'.
-    No course_id and no button fields gives today's single "browse programs" button.
+    A slide with a program gets "view program" and "all programs" by default; with no program, only the
+    buttons the tenant configured, so possibly none.
     """
     program = _hero_program(request, slide.get('course_id'))
     meta = tr(slide.get('meta')).strip() or (program_meta(program) if program else '')
@@ -935,9 +943,6 @@ def hero_slide(request, slide, resolve_links):
             buttons.append({'kind': kind, 'label': label, 'href': href, 'new_tab': item.get('new_tab') or ''})
         elif default:
             buttons.append({'kind': kind, 'label': default['label'], 'href': default['href'], 'new_tab': ''})
-    if not buttons:
-        buttons.append({'kind': 'primary', 'label': L('تصفّح البرامج التدريبية', 'Browse training programs'),
-                        'href': '/courses', 'new_tab': ''})
     return {'meta': meta, 'buttons': buttons}
 
 
