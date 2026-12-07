@@ -14,7 +14,7 @@ L = fxl.attr.L
 tr = fxl.attr.tr
 slides = [
     slide for slide in fxl.attr.page_sections('pages_home', 'hero_section_v1')
-    if fxl.attr.hero_has_content(slide)
+    if fxl.attr.hero_has_content(request, slide)
 ]
 featured_sections = fxl.attr.page_sections('pages_home', 'featured_courses_v1')
 featured = []
@@ -24,7 +24,7 @@ if featured_sections:
     featured_title = fxl.attr.tr_own(featured_sections[0].get('title'), 'أبرز البرامج', 'Featured programs')
     programs, tabs = fxl.attr.catalog_view(request, courses)
     categories = {tab['id']: tab['name'] for tab in tabs}
-    featured = fxl.attr.featured(programs)
+    featured = fxl.attr.featured(programs, picked_ids=featured_sections[0].get('featured_course_ids'))
 is_carousel = len(slides) > 1
 %>
 

@@ -508,13 +508,29 @@ class TenantTitlesTest(HelpersTestCase):
         helpers = self.load(lang="ar")
         stock = {"title": {"ar": "أدخل العنوان هنا", "en": "Enter the title here"},
                  "description": {"ar": "أدخل الوصف هنا", "en": "Enter the description here"}}
-        self.assertFalse(helpers.hero_has_content(stock))
-        self.assertFalse(helpers.hero_has_content({}))
-        self.assertFalse(helpers.hero_has_content(dict(stock, hero_image="  ", course_id=None)))
-        self.assertTrue(helpers.hero_has_content(dict(stock, hero_image="/a.png")))
-        self.assertTrue(helpers.hero_has_content(dict(stock, course_id=COURSE_A)))
-        self.assertTrue(helpers.hero_has_content(dict(stock, title={"ar": "مرحبًا"})))
-        self.assertTrue(helpers.hero_has_content({"description": {"en": "Welcome"}}))
+        request = object()
+        self.assertFalse(helpers.hero_has_content(request, stock))
+        self.assertFalse(helpers.hero_has_content(request, {}))
+        self.assertFalse(helpers.hero_has_content(request, dict(stock, hero_image="  ", course_id=None)))
+        self.assertTrue(helpers.hero_has_content(request, dict(stock, hero_image="/a.png")))
+        self.assertTrue(helpers.hero_has_content(request, dict(stock, title={"ar": "مرحبًا"})))
+        self.assertTrue(helpers.hero_has_content(request, {"description": {"en": "Welcome"}}))
+
+    def test_a_hero_slide_whose_course_gives_no_program_is_not_shown(self):
+        request = object()
+        slide = {"course_id": COURSE_A}
+        self.assertFalse(self.load(lang="ar").hero_has_content(request, slide))  # no plugin helper
+        known = {COURSE_A: program(COURSE_A)}
+
+        def failing(request, course_id):
+            raise ValueError(course_id)
+
+        for helper, shown in ((lambda request, course_id: known.get(course_id), True),
+                              (lambda request, course_id: None, False), (failing, False)):
+            helpers = self.load(types.SimpleNamespace(get_learner_theme_program=helper), lang="ar")
+            with mock.patch.object(helpers.log, "exception"):
+                self.assertEqual(helpers.hero_has_content(request, slide), shown)
+                self.assertTrue(helpers.hero_has_content(request, dict(slide, hero_image="/a.png")))
 
 
 def identity(**colors):
@@ -637,7 +653,7 @@ PAGE_STUBS = {
     "fx_templates/fx_static_content.html": (
         "<%! CONFIG = {} %>"
         """<%def name="get_fx_config_value(key, default_value='')" buffered="True"><% return CONFIG.get(key, default_value) %></%def>"""
-        """<%def name="get_fx_link_sections(links)" buffered="True"><% return links %></%def>"""
+        """<%def name="get_fx_link_sections(links)" buffered="True"><% return [dict(link, link=link.get('custom_url') or '/' + link['page']) for link in links] %></%def>"""
     ),
     "fx_templates/fx_head_extra.html": "<style>:root { --fx-2025-indigo-purple-color: #4600c7; }</style>",
     "fx_templates/fx_css_override.html": "",
@@ -647,10 +663,10 @@ PAGE_STUBS = {
 class PageRenderTest(HelpersTestCase):
     """head-extra.html and index.html rendered through Mako, with stubs for the platform and indigo includes."""
 
-    def lookup(self, config, lang="ar"):
+    def lookup(self, config, lang="ar", catalog=()):
         import tempfile
 
-        self.load(types.SimpleNamespace(get_learner_theme_catalog=lambda request: []), config, lang)
+        self.load(types.SimpleNamespace(get_learner_theme_catalog=lambda request: list(catalog)), config, lang)
         markup = types.ModuleType("openedx.core.djangolib.markup")
         markup.HTML = str
         modules = {name: sys.modules.get(name) or types.ModuleType(name)
@@ -673,9 +689,9 @@ class PageRenderTest(HelpersTestCase):
     def head(self, visual_identity):
         return self.lookup({"visual_identity": visual_identity}).get_template("/head-extra.html").render()
 
-    def home(self, sections, lang="ar"):
+    def home(self, sections, lang="ar", catalog=()):
         config = {"pages_home": {"sections": sections}}
-        return self.lookup(config, lang).get_template("/index.html").render(
+        return self.lookup(config, lang, catalog).get_template("/index.html").render(
             request=object(), courses=[], show_homepage_promo_video=False)
 
     def test_head_extra_always_prints_the_brand_and_remaps_indigos_colours(self):
@@ -721,6 +737,123 @@ class PageRenderTest(HelpersTestCase):
         self.assertIn("<p>نص حقيقي</p>", html)
         self.assertNotIn("<h1", html)  # the first shown slide has no title of its own
         self.assertIn('<h2 class="h1">عنوان حقيقي</h2>', html)
+
+    def test_home_hero_slide_without_a_button_has_no_button_row(self):
+        slide = {"type": "hero_section_v1", "visible": True, "title": {"en": "Welcome"},
+                 "description": {"en": "Some text"}}
+        html = self.home([slide], "en")
+        self.assertIn('<h1 class="h1">Welcome</h1>', html)
+        self.assertNotIn('class="acts"', html)
+        self.assertNotIn("fxl-cta", html)
+        self.assertNotIn("Browse training programs", html)
+        button = {"page": "courses", "label": {"en": "See programs"}}
+        html = self.home([dict(slide, primary_button=button)], "en")
+        self.assertEqual(html.count('class="acts"'), 1)
+        self.assertIn('<a class="fxl-cta" href="/courses" >See programs</a>', html)
+
+    def test_home_hero_drops_a_slide_whose_course_gives_no_program(self):
+        gone = {"type": "hero_section_v1", "visible": True, "course_id": "course-v1:org+gone+run"}
+        real = {"type": "hero_section_v1", "visible": True, "title": {"en": "Welcome"}}
+        self.assertNotIn("fxl-hero", self.home([gone], "en").split("<script>")[0])
+        html = self.home([gone, real], "en")
+        self.assertEqual(html.count('class="fxl-slide'), 1)
+        self.assertIn('<section class="fxl-hero is-single"', html)
+        self.assertIn('<h1 class="h1">Welcome</h1>', html)
+
+    def test_home_shows_the_picked_programs_in_the_picked_order(self):
+        catalog = [program("course-v1:org+%s+run" % code, status=status)
+                   for code, status in (("A", "open"), ("B", "open"), ("C", "open"), ("D", "closed"))]
+        ids = [item["id"] for item in catalog]
+        section = {"type": "featured_courses_v1", "visible": True}
+
+        def shown(html):
+            return [course_id for _, course_id in sorted((html.index(i + "/about"), i) for i in ids if i in html)]
+
+        self.assertEqual(shown(self.home([section], "en", catalog)), ids[:3])
+        picked = dict(section, featured_course_ids=[ids[3], "course-v1:org+gone+run", ids[0]])
+        self.assertEqual(shown(self.home([picked], "en", catalog)), [ids[3], ids[0]])
+        for malformed in ("", ids[3], {"a": 1}, [], [None, 5, {}], ["course-v1:org+gone+run"]):
+            html = self.home([dict(section, featured_course_ids=malformed)], "en", catalog)
+            self.assertEqual(shown(html), ids[:3])
+
+
+class FeaturedTest(HelpersTestCase):
+    """featured(): the tenant's picked programs, else the automatic pick."""
+
+    def setUp(self):
+        self.helpers = self.load()
+        states = ("closed", "upcoming", "full", "invite_only", "open", "open")
+        self.programs = [{"id": "c%d" % number, "status": status} for number, status in enumerate(states, 1)]
+
+    def ids(self, picked_ids, limit=3):
+        return [p["id"] for p in self.helpers.featured(self.programs, limit=limit, picked_ids=picked_ids)]
+
+    def test_picked_programs_keep_the_picked_order_whatever_their_state(self):
+        self.assertEqual(self.ids(["c3", "c1", "c5"]), ["c3", "c1", "c5"])
+        self.assertEqual(self.ids(["c6"]), ["c6"])
+
+    def test_unknown_and_repeated_ids_are_dropped(self):
+        self.assertEqual(self.ids(["gone", "c2", "c2", "c1"]), ["c2", "c1"])
+
+    def test_picked_programs_are_capped_after_dropping_unknown_ids(self):
+        self.assertEqual(self.ids(["c1", "gone", "c2", "c3", "c4"]), ["c1", "c2", "c3"])
+        self.assertEqual(self.ids(["c1", "c2", "c3", "c4"], limit=2), ["c1", "c2"])
+
+    def test_nothing_picked_or_nothing_left_is_the_automatic_pick(self):
+        automatic = [p["id"] for p in self.helpers.featured(self.programs)]
+        self.assertEqual(automatic, ["c5", "c6", "c4"])
+        for picked_ids in (None, [], ["gone"], ["gone", ""]):
+            self.assertEqual(self.ids(picked_ids), automatic)
+
+    def test_malformed_picked_ids_never_raise(self):
+        automatic = ["c5", "c6", "c4"]
+        for picked_ids in ("c1", "", 7, True, {"c1": 1}, ("c1",), [None, 1, {}, ["c1"], 2.5]):
+            self.assertEqual(self.ids(picked_ids), automatic)
+        self.assertEqual(self.ids([None, {"id": "c1"}, "c1", 3]), ["c1"])
+        self.assertEqual(self.helpers.featured(None, picked_ids=["c1"]), [])
+
+
+class HeroSlideTest(HelpersTestCase):
+    """hero_slide(): a slide's buttons. Only a slide with a program has default buttons."""
+
+    def slide(self, slide, plugin=None):
+        def resolve(links):
+            return [dict(link, link=link["custom_url"] or "/" + link["page"]) for link in links]
+
+        return self.load(plugin).hero_slide(object(), slide, resolve)
+
+    def with_program(self):
+        return types.SimpleNamespace(get_learner_theme_program=lambda request, course_id: program(course_id))
+
+    def test_a_slide_with_no_program_and_no_button_has_no_button(self):
+        self.assertEqual(self.slide({})["buttons"], [])
+        self.assertEqual(self.slide({"title": {"en": "Welcome"}, "description": {"en": "Text"}})["buttons"], [])
+        for malformed in (None, "courses", [], {}, {"page": ""}, {"page": 3}, {"label": {"en": "Go"}}):
+            self.assertEqual(self.slide({"primary_button": malformed, "secondary_button": malformed})["buttons"], [])
+        # a course id that gives no program (no plugin helper) is a slide with no program
+        self.assertEqual(self.slide({"course_id": COURSE_A})["buttons"], [])
+        # a configured button with no label has nothing to show
+        self.assertEqual(self.slide({"primary_button": {"page": "courses"}})["buttons"], [])
+
+    def test_a_slide_with_a_program_keeps_its_default_buttons(self):
+        buttons = self.slide({"course_id": COURSE_A}, self.with_program())["buttons"]
+        self.assertEqual(buttons, [
+            {"kind": "primary", "label": "View program", "href": "/courses/%s/about" % COURSE_A, "new_tab": ""},
+            {"kind": "secondary", "label": "All training programs", "href": "/courses", "new_tab": ""},
+        ])
+
+    def test_a_configured_button_still_works(self):
+        slide = {"primary_button": {"page": "about", "label": {"en": "About us"}}}
+        self.assertEqual(self.slide(slide)["buttons"],
+                         [{"kind": "primary", "label": "About us", "href": "/about", "new_tab": ""}])
+        slide = {"secondary_button": {"page": "custom", "custom_url": "/contact", "label": {"en": "Contact"}}}
+        self.assertEqual(self.slide(slide)["buttons"],
+                         [{"kind": "secondary", "label": "Contact", "href": "/contact", "new_tab": ""}])
+        # on a program slide the configured button replaces that default; a label-less one takes the default label
+        slide = {"course_id": COURSE_A, "primary_button": {"page": "about"}}
+        buttons = self.slide(slide, self.with_program())["buttons"]
+        self.assertEqual([(b["label"], b["href"]) for b in buttons],
+                         [("View program", "/about"), ("All training programs", "/courses")])
 
 
 if __name__ == "__main__":
