@@ -308,7 +308,11 @@ a.fxl-skip, a.fxl-skip:visited { transition: none; }
   color: var(--n800);
 
   &.alt { background: var(--warn-bg); color: var(--warn-fg); }
+  &.must { background: var(--brand-soft); color: var(--brand); }
 }
+
+// The riyal sign drawn inline with an amount (ui.riyal / ui.price).
+.fxl-riyal { display: inline-block; vertical-align: -0.1em; }
 
 .fxl-state {
   display: inline-flex;

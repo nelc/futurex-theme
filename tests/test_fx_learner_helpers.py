@@ -309,8 +309,8 @@ class CatalogFacetsTest(HelpersTestCase):
                     program(COURSE_B, status="upcoming", start_date="2030-02-09T00:00:00Z"),
                     program(COURSE_B, status="open")]
         status = [f for f in helpers.catalog_facets(programs) if f["id"] == "status"][0]
-        self.assertEqual(status["options"], [{"value": "open", "label": "التسجيل مفتوح"},
-                                             {"value": "upcoming", "label": "يبدأ قريبًا"}])
+        self.assertEqual(status["options"], [{"value": "open", "label": "التسجيل متاح"},
+                                             {"value": "upcoming", "label": "قريبًا"}])
 
     def test_programs_without_a_duration_get_their_own_option(self):
         helpers = self.load(lang="ar")
@@ -326,8 +326,8 @@ class CatalogFacetsTest(HelpersTestCase):
         programs = [program(COURSE_A, status="invite_only"), program(COURSE_B, status="open")]
         self.assertEqual(helpers.facet_codes(programs[0])["status"], "invite_only")
         status = [f for f in helpers.catalog_facets(programs) if f["id"] == "status"][0]
-        self.assertEqual(status["options"], [{"value": "open", "label": "التسجيل مفتوح"},
-                                             {"value": "invite_only", "label": "بدعوة فقط"}])
+        self.assertEqual(status["options"], [{"value": "open", "label": "التسجيل متاح"},
+                                             {"value": "invite_only", "label": "بدعوة"}])
 
 
 class LearnerHomeRedirectTest(HelpersTestCase):
@@ -854,6 +854,335 @@ class HeroSlideTest(HelpersTestCase):
         buttons = self.slide(slide, self.with_program())["buttons"]
         self.assertEqual([(b["label"], b["href"]) for b in buttons],
                          [("View program", "/about"), ("All training programs", "/courses")])
+
+
+# ---------------------------------------------------------------- shareresources feedback (2026-12-09)
+
+import datetime  # noqa: E402
+
+import test_fx_learner_qa_audit as qa  # noqa: E402  (its template harness; imported as a module so its tests run once)
+
+FUTURE = (datetime.date.today() + datetime.timedelta(days=40)).isoformat() + "T00:00:00+00:00"
+PAST = "2020-03-03T00:00:00+00:00"
+UNSET = "2030-01-01T00:00:00+00:00"
+
+
+class RegistrationLabelsTest(HelpersTestCase):
+    """The five registration states carry the owner's wording, as badges and as filter options."""
+
+    def test_labels_in_both_languages(self):
+        expected = {
+            "ar": {"open": ("التسجيل متاح", "ok"), "invite_only": ("بدعوة", "invite"),
+                   "full": ("التسجيل مغلق", "warn"), "closed": ("انتهى التسجيل", "off"), "upcoming": ("قريبًا", "soon")},
+            "en": {"open": ("Registration open", "ok"), "invite_only": ("By invitation", "invite"),
+                   "full": ("Registration closed", "warn"), "closed": ("Registration ended", "off"),
+                   "upcoming": ("Coming soon", "soon")},
+        }
+        for lang, states in expected.items():
+            helpers = self.load(lang=lang)
+            for status, info in states.items():
+                with self.subTest(lang=lang, status=status):
+                    self.assertEqual(helpers.status_info({"status": status}), info)
+                    self.assertEqual(helpers.status_label(status), info[0])
+
+    def test_upcoming_carries_its_start_date_but_not_the_platforms_unset_start(self):
+        helpers = self.load(lang="ar")
+        text, _ = helpers.status_info({"status": "upcoming", "start_date": FUTURE})
+        self.assertTrue(text.startswith("قريبًا · "), text)
+        self.assertEqual(helpers.status_info({"status": "upcoming", "start_date": UNSET}), ("قريبًا", "soon"))
+        self.assertEqual(helpers.start_text({"start_date": UNSET}), "")
+
+    def test_start_text_tense(self):
+        helpers = self.load(lang="en")
+        self.assertTrue(helpers.start_text({"start_date": FUTURE}).startswith("Starts "))
+        self.assertEqual(helpers.start_text({"start_date": PAST}), "Started 3 Mar 2020")
+        self.assertEqual(self.load(lang="ar").start_text({"start_date": PAST}), "بدأ 3 مارس 2020")
+        self.assertEqual(helpers.start_text({"start_date": None}), "")
+
+
+class CardFactsTest(HelpersTestCase):
+    """Every card shows the same facts in the same order: duration, certificate, start date."""
+
+    def test_order_and_unknown_values(self):
+        helpers = self.load(lang="ar")
+        self.assertEqual(helpers.card_facts({"effort_hours": 4, "has_certificate": True, "start_date": PAST}),
+                         [("clock", "4 ساعات"), ("cert", "شهادة"), ("cal", "بدأ 3 مارس 2020")])
+        self.assertEqual(helpers.card_facts({"effort_hours": None, "has_certificate": False}),
+                         [("clock", "غير محددة"), ("cert", "بدون شهادة")])
+        # the backend did not say (view fallback): no certificate claim either way
+        self.assertEqual(helpers.card_facts({"has_certificate": None, "start_date": UNSET}), [("clock", "غير محددة")])
+
+    def test_slide_summary_follows_the_card(self):
+        helpers = self.load(lang="en")
+        meta = helpers.program_meta({"learning_mode": "self_paced", "effort_hours": 2, "has_certificate": False,
+                                     "start_date": PAST})
+        self.assertEqual(meta, "Self-paced · 2 hours · No certificate · Started 3 Mar 2020")
+
+
+class ProgramFieldsTest(HelpersTestCase):
+    """title_en / is_mandatory: read with safe defaults, so an older plugin keeps working."""
+
+    def test_english_name_in_english_only(self):
+        item = program(COURSE_A, title="برنامج", title_en="  Program A ")
+        self.assertEqual(self.load(lang="en").program_title(item), "Program A")
+        self.assertEqual(self.load(lang="ar").program_title(item), "برنامج")
+        for blank in (None, "", "  ", 5):
+            self.assertEqual(self.load(lang="en").program_title(dict(item, title_en=blank)), "برنامج")
+        self.assertEqual(self.load(lang="en").program_title(program(COURSE_A, title="برنامج")), "برنامج")
+
+    def test_catalogue_programs_carry_the_title_of_the_page_language(self):
+        plugin = types.SimpleNamespace(get_learner_theme_catalog=lambda request: [
+            program(COURSE_A, title="برنامج", title_en="Program A"), program(COURSE_B, title="آخر")])
+        titles = [p["title"] for p in self.load(plugin, lang="en").catalog(object())]
+        self.assertEqual(titles, ["Program A", "آخر"])
+
+    def test_mandatory_only_when_true(self):
+        helpers = self.load()
+        self.assertTrue(helpers.is_mandatory({"is_mandatory": True}))
+        for value in (None, False, "true", 1):
+            self.assertFalse(helpers.is_mandatory({"is_mandatory": value}))
+        self.assertFalse(helpers.is_mandatory({}))
+
+    def test_view_fallback_has_the_new_keys(self):
+        item = self.load().from_course(Course(COURSE_A))
+        self.assertEqual((item["title_en"], item["is_mandatory"]), (None, False))
+
+    def test_goals_are_the_non_blank_learning_outcomes(self):
+        helpers = self.load()
+        self.assertEqual(helpers.course_goals(types.SimpleNamespace(learning_info=["  a ", "", None, "b"])), ["a", "b"])
+        for value in (None, "text", 5):
+            self.assertEqual(helpers.course_goals(types.SimpleNamespace(learning_info=value)), [])
+        self.assertEqual(helpers.course_goals(object()), [])
+
+
+class PriceViewTest(HelpersTestCase):
+    """Both price paths give an amount and a currency code, so the page draws the riyal sign."""
+
+    def test_plugin_price(self):
+        helpers = self.load(lang="ar")
+        self.assertEqual(helpers.price_view({"price": Decimal("100.00"), "currency": "sar"}),
+                         {"text": "100 ريال", "amount": "100", "currency": "SAR"})
+        self.assertEqual(helpers.price_view({"price": None, "currency": None})["text"], "مجانًا")
+        self.assertIsNone(helpers.price_view({"price": None}))
+
+    def test_platform_price_string(self):
+        helpers = self.load(lang="ar")
+        sys.modules["django.conf"].settings.PAID_COURSE_REGISTRATION_CURRENCY = ["sar", "SR"]
+        self.assertEqual(helpers.cosmetic_price_view("SR100", "Free"),
+                         {"text": "100 ريال", "amount": "100", "currency": "SAR"})
+        self.assertEqual(helpers.cosmetic_price_view("Free", "Free")["text"], "مجانًا")
+        self.assertEqual(helpers.cosmetic_price_view("USD 5", "Free"), {"text": "USD 5", "amount": "", "currency": ""})
+        self.assertIsNone(helpers.cosmetic_price_view("", "Free"))
+
+
+class EnrolledHomeTest(HelpersTestCase):
+    """After a free enrolment the learner goes to the course home in the learning MFE."""
+
+    def test_targets(self):
+        helpers = self.load()
+        conf = sys.modules["django.conf"].settings
+        self.assertEqual(helpers.enrolled_home(COURSE_A, "https://t.example/learning/course/x/home"),
+                         "https://t.example/learning/course/x/home")
+        self.assertEqual(helpers.enrolled_home(COURSE_A, "javascript:alert(1)"), "/courseware/%s" % COURSE_A)
+        conf.LEARNING_MICROFRONTEND_URL = "https://apps.example/learning/"
+        self.assertEqual(helpers.enrolled_home(COURSE_A), "https://apps.example/learning/course/%s/home" % COURSE_A)
+        conf.LEARNING_MICROFRONTEND_URL = "None"
+        self.assertEqual(helpers.enrolled_home(COURSE_A), "/courseware/%s" % COURSE_A)  # an unset setting
+
+
+class LearnerGuideTest(HelpersTestCase):
+    """The trainee guide: a footer/header page entry, served at /p/learner-guide/ from pages_learner_guide."""
+
+    def test_page_entry_becomes_a_site_link(self):
+        helpers = self.load()
+        links = [{"page": "learner-guide", "link_title": {"ar": "دليل المتدرب"}}, {"page": "faq"}, "junk"]
+        self.assertEqual(helpers.with_learner_guide(links)[0]["custom_url"], "/p/learner-guide/")
+        self.assertEqual(helpers.with_learner_guide(links)[0]["page"], "external_link")
+        self.assertEqual(links[0]["page"], "learner-guide")  # the tenant's entry is not changed
+        self.assertEqual(helpers.with_learner_guide(links)[1:], links[1:])
+        self.assertEqual(helpers.with_learner_guide(None), [])
+
+    def test_page_key_only_for_the_guide_slug_and_a_saved_page(self):
+        self.assertIsNone(self.load().learner_guide_page("learner-guide"))
+        helpers = self.load(config={"pages_learner_guide": {"sections": []}})
+        self.assertEqual(helpers.learner_guide_page("learner-guide"), "pages_learner_guide")
+        self.assertIsNone(helpers.learner_guide_page("other"))
+
+
+class FeedbackPageTest(qa.ThemeCase):
+    """The rendered details page, cards, footer and guide page for the shareresources feedback."""
+
+    def about(self, item, lang="ar", user=qa.ANONYMOUS, config=None, settings=None, course=None, **context):
+        plugin = types.SimpleNamespace(get_learner_theme_program=lambda request, course_id: dict(item))
+        self.env(config, lang=lang, plugin=plugin, settings=settings)
+        values = dict(
+            course=course or types.SimpleNamespace(id=COURSE_A, display_name_with_default="برنامج"),
+            user=user, registered=False, active_reg_button=True, is_shib_course=False,
+            can_enroll=True, invitation_only=False, is_course_full=False, show_courseware_link=False,
+            course_target="/", staff_access=False, studio_url=None, is_cosmetic_price_enabled=False,
+            course_price=None, ecommerce_checkout=False, ecommerce_checkout_link="", single_paid_mode=None,
+            sidebar_html_enabled=False, allow_anonymous=False, course_image_urls={}, pre_requisite_courses=[],
+            request=qa.request("/courses/%s/about" % COURSE_A, sections={}),
+        )
+        values.update(context)
+        return self.render("/courseware/course_about.html", **values)
+
+    def test_register_now_only_while_registration_is_open(self):
+        cases = {
+            "open": ({}, True), "invite_only": ({"invitation_only": True, "can_enroll": False}, False),
+            "full": ({"is_course_full": True}, False), "closed": ({}, False), "upcoming": ({"can_enroll": False}, False),
+        }
+        for status, (context, button) in cases.items():
+            with self.subTest(status=status):
+                html = self.about(program(COURSE_A, status=status), **context)
+                self.assertEqual("سجّل الآن" in html, button)
+                self.assertNotIn("is-disabled", html)
+
+    def test_the_invitation_note_shows_in_the_invitation_state_only(self):
+        # the reported bug: a closed program that is also invitation-only printed the invitation note
+        for status in ("closed", "full"):
+            with self.subTest(status=status):
+                html = self.about(program(COURSE_A, status=status), invitation_only=True, can_enroll=False)
+                self.assertNotIn("fxl-note", html)
+                self.assertNotIn("بدعوة", html)
+        html = self.about(program(COURSE_A, status="closed"), invitation_only=True, can_enroll=False)
+        self.assertEqual(html.count("انتهى التسجيل"), 2)  # page head + details panel
+        html = self.about(program(COURSE_A, status="invite_only"), invitation_only=True, can_enroll=False)
+        self.assertEqual(html.count('class="fxl-note"'), 1)
+        self.assertIn("إذا وصلتك دعوة", html)
+
+    def test_full_reads_registration_closed(self):
+        html = self.about(program(COURSE_A, status="open"), is_course_full=True)
+        self.assertIn('<span class="fxl-state warn">التسجيل مغلق</span>', html)
+        self.assertNotIn("التسجيل متاح", html)
+
+    def test_the_tenant_can_word_the_invitation_note(self):
+        identity = {"invitation_note": {"ar": "اطلب الدعوة من مدير الموارد البشرية.", "en": "Ask HR."}}
+        for lang, text in (("ar", "اطلب الدعوة من مدير الموارد البشرية."), ("en", "Ask HR.")):
+            html = self.about(program(COURSE_A, status="invite_only"), lang, config={"entity_identity": identity},
+                              invitation_only=True, can_enroll=False)
+            self.assertIn('<p class="fxl-note" role="note">%s</p>' % text, html)
+
+    def test_english_name_mandatory_badge_start_date_and_goals(self):
+        item = program(COURSE_A, title="برنامج", title_en="Program A", is_mandatory=True, start_date=PAST)
+        course = types.SimpleNamespace(id=COURSE_A, display_name_with_default="برنامج",
+                                       learning_info=["Plan a budget", " "])
+        html = self.about(item, "en", course=course)
+        self.assertIn("<h1>Program A</h1>", html)
+        self.assertIn('<meta property="og:title" content="Program A" />', html)
+        self.assertIn('<span class="fxl-badge must">Mandatory</span>', html)
+        self.assertIn("<span>Start date</span><b>3 Mar 2020</b>", html)
+        self.assertIn("<h2>Program goals</h2>", html)
+        self.assertIn("<li>Plan a budget</li>", html)
+        self.assertEqual(html.count("<li>"), 1)
+        html = self.about(item, "ar", course=course)
+        self.assertIn("<h1>برنامج</h1>", html)
+        self.assertIn("إلزامي", html)
+        self.assertIn("أهداف البرنامج", html)
+        html = self.about(program(COURSE_A, start_date=UNSET))
+        self.assertNotIn("تاريخ البدء", html)
+        self.assertNotIn("أهداف البرنامج", html)
+        self.assertNotIn("fxl-badge must", html)
+
+    def test_both_price_paths_draw_the_riyal_sign(self):
+        settings = {"PAID_COURSE_REGISTRATION_CURRENCY": ["sar", "SR"]}
+        for context in ({"is_cosmetic_price_enabled": True, "course_price": "SR100"}, {}):
+            with self.subTest(context=context):
+                html = self.about(program(COURSE_A, price=Decimal("100.00"), currency="SAR"), settings=settings,
+                                  **context)
+                fees = html.split("<span>الرسوم</span>")[1].split("</div>")[0]
+                self.assertIn('<span class="fxl-price">100 <svg class="fxl-riyal"', fees)
+                self.assertIn("ريال سعودي", fees)
+                self.assertNotIn("SR100", html)
+        html = self.about(program(COURSE_A, price=Decimal("100.00"), currency="SAR"), "en")
+        self.assertIn('<span class="fxl-price"><svg class="fxl-riyal"', html)  # sign before the number in English
+        self.assertNotIn('d="M12 2v20"', html)  # the dollar icon is gone
+
+    def test_free_enrolment_goes_into_the_course(self):
+        item = program(COURSE_A, learning_url="https://t.example/learning/course/%s/home" % COURSE_A)
+        html = self.about(item)
+        self.assertIn('location.href = "https://t.example/learning/course/%s/home";' % COURSE_A, html)
+        html = self.about(program(COURSE_A), settings={"LEARNING_MICROFRONTEND_URL": "https://apps.example/learning"})
+        self.assertIn('location.href = "https://apps.example/learning/course/%s/home";' % COURSE_A, html)
+        self.assertIn("location.href = xhr.responseText;", html)  # a checkout / track-selection answer is kept
+
+    def test_card(self):
+        self.env(lang="en")
+        card = self.lookup.get_template("/fx_learner/ui.html").get_def("card")
+        html = card.render(program(COURSE_A, title="Program A", learning_mode="blended", is_mandatory=True,
+                                   effort_hours=None, has_certificate=False, start_date=PAST, status="closed"))
+        badges = re.findall(r'<span class="fxl-badge( must)?">([^<]+)</span>', html)
+        self.assertEqual(badges, [("", "Blended"), (" must", "Mandatory")])
+        meta = re.findall(r"</svg>([^<]+)</span>", html.split('class="fxl-metarow"')[1].split("</div>")[0])
+        self.assertEqual(meta, ["Not specified", "No certificate", "Started 3 Mar 2020"])
+        self.assertIn('<span class="fxl-state off">Registration ended</span>', html)
+
+    def test_several_hero_slides_get_arrows_and_a_dot_each(self):
+        slides = [{"type": "hero_section_v1", "visible": True, "title": {"ar": t}} for t in ("أ", "ب", "ج")]
+        self.env({"pages_home": {"sections": slides}},
+                 plugin=types.SimpleNamespace(get_learner_theme_catalog=lambda request: []))
+        html = self.render("/index.html", courses=[], show_homepage_promo_video=False)
+        self.assertEqual(html.count("data-fxl-dot="), 3)
+        self.assertIn("data-fxl-hero-prev", html)
+        self.assertIn("data-fxl-hero-next", html)
+        self.assertEqual(html.count('class="fxl-slide is-on"'), 1)
+
+    def test_footer_guide_link_stays_in_the_platform(self):
+        footer = {"sections": [{"page": "learner-guide", "link_title": {"ar": "دليل المتدرب"}},
+                               {"page": "privacy", "link_title": {"ar": "سياسة الخصوصية"}}]}
+        self.env({"footer": footer}, lang="en")
+        html = self.render("/footer.html", bidi="", include_dependencies=False, footer_css_urls=[])
+        self.assertIn('<a href="/p/learner-guide/" >Trainee guide</a>', html)
+        self.assertIn('<a href="/privacy" >Privacy policy</a>', html)
+        self.assertNotIn("target=", html.split('class="fxl-flinks"')[1].split("</ul>")[0])
+
+    def test_guide_page_renders_from_its_own_key(self):
+        http = types.ModuleType("django.http")
+
+        class Http404(Exception):
+            pass
+
+        http.Http404 = Http404
+        page = {"sections": [{"type": "paragraph_section_v1", "visible": True, "paragraph": {"ar": "خطوات التسجيل"}}]}
+        self.env({"pages_learner_guide": page, "custom_pages": []})
+        patcher = mock.patch.dict(sys.modules, {"django.http": http})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        html = self.render("/static_templates/fx_custom_page.html", request=qa.request("/p/learner-guide/"))
+        self.assertIn("<h1>دليل المتدرب</h1>", html)
+        self.assertIn("خطوات التسجيل", html)
+        with self.assertRaises(Http404):
+            self.render("/static_templates/fx_custom_page.html", request=qa.request("/p/other/"))
+
+
+class AccountNameTest(qa.ThemeCase):
+    """The header account button: the Arabic name on an Arabic page, else the full name, else «حسابي» (as the
+    MFE header); a plugin without `arabic_name` keeps the first-name button."""
+
+    def button(self, menu, lang):
+        plugin = types.SimpleNamespace(get_learner_theme_menu=lambda request: dict(menu))
+        self.env({}, lang, plugin)
+        html = self.render("/header/header.html", online_help_token=None, user=qa.LEARNER, request=qa.request("/"),
+                           settings=types.SimpleNamespace(FEATURES={}), combined_login_and_register=False,
+                           LANGUAGE_CODE=lang)
+        return re.search(r'<span class="nm">([^<]*)</span>', html).group(1), html
+
+    def test_names(self):
+        full = {"first_name": "Ali", "full_name": "Ali Example", "arabic_name": "علي المثال", "username": "ali_x"}
+        self.assertEqual(self.button(full, "ar")[0], "علي المثال")
+        self.assertEqual(self.button(full, "en")[0], "Ali Example")
+        self.assertEqual(self.button(dict(full, arabic_name=""), "ar")[0], "Ali Example")
+        self.assertEqual(self.button(dict(full, arabic_name=None, full_name=""), "ar")[0], "حسابي")
+        self.assertEqual(self.button(dict(full, arabic_name=None, full_name=""), "en")[0], "My account")
+        name, html = self.button(full, "ar")
+        self.assertIn("<b>علي المثال</b>", html)
+        self.assertNotIn("ali_x", html)
+
+    def test_older_plugin_keeps_the_first_name(self):
+        menu = {"first_name": "Ali", "full_name": "Ali Example"}
+        name, html = self.button(menu, "ar")
+        self.assertEqual(name, "Ali")
+        self.assertIn("<b>Ali Example</b>", html)
 
 
 if __name__ == "__main__":

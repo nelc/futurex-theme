@@ -29,6 +29,9 @@
             break
 
     if not page_key:
+        ## The trainee guide has a page key of its own (no custom_pages entry needed).
+        page_key = fxl.attr.learner_guide_page(page_name)
+    if not page_key:
         raise Http404()
 
     return page_key
@@ -40,10 +43,13 @@ allowed_sections.remove('featured_courses_v1')
 allowed_sections.extend(['vision_mission_v1', 'chips_v1'])
 page_key = fx_get_page_key()
 page_title = fx_static.t(fx_static.get_fx_config_value(page_key, default_value={}).get('title', {}))
+if not page_title and page_key == fxl.attr.LEARNER_GUIDE_KEY:
+    page_title = fxl.attr.L('دليل المتدرب', 'Trainee guide')
 %>
 
 <%def name="pagetitle()">
-    ${fx_static.t(fx_static.get_fx_config_value(fx_get_page_key(), default_value={}).get('title', {}))}
+<% key = fx_get_page_key() %>
+    ${fx_static.t(fx_static.get_fx_config_value(key, default_value={}).get('title', {})) or (fxl.attr.L('دليل المتدرب', 'Trainee guide') if key == fxl.attr.LEARNER_GUIDE_KEY else '')}
 </%def>
 
 <main id="main" class="fxl-main" tabindex="-1">

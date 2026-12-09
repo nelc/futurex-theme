@@ -20,7 +20,7 @@ ent = fxl.attr.entity(static.get_platform_name())
 home_url = branding_api.get_base_url(request.is_secure())
 
 header_cfg = fx_static.get_fx_config_value('header', default_value={})
-nav_links = fxl.attr.safe_links(fx_static.get_fx_link_sections(header_cfg.get('sections', []) if isinstance(header_cfg, dict) else []))
+nav_links = fxl.attr.safe_links(fx_static.get_fx_link_sections(fxl.attr.with_learner_guide(header_cfg.get('sections', []) if isinstance(header_cfg, dict) else [])))
 path = request.path
 def nav_active(link):
     # A page that does not exist is no item of the menu (the platform's 404 handler names itself).
@@ -90,7 +90,7 @@ if user.is_authenticated:
 
       % if user.is_authenticated:
       <div class="fxl-acct" data-fxl-acct>
-        ## Accessible name = the learner's first name (the visible text); "Account menu" is its description.
+        ## Accessible name = the learner's name (the visible text: fxl.menu); "Account menu" is its description.
         <button class="fxl-acct-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="fxl-acct-menu" aria-describedby="fxl-acct-desc">
           <span class="av" aria-hidden="true">${acct['initial']}</span><span class="nm">${acct['first_name']}</span>${ui.icon('chev', 16)}
         </button>
@@ -99,7 +99,7 @@ if user.is_authenticated:
           <div class="am-head">
             <span class="av" aria-hidden="true">${acct['initial']}</span>
             <div>
-              <b>${acct['full_name'] or acct['first_name']}</b>
+              <b>${acct['head_name'] or acct['first_name']}</b>
               % if acct['masked_email']:
               <small><span dir="ltr">${acct['masked_email']}</span></small>
               % endif

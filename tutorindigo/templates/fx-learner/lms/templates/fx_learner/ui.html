@@ -11,7 +11,6 @@ ICONS = {
     'build': '<path d="M4 21V5a1 1 0 011-1h9a1 1 0 011 1v16"></path><path d="M15 9h4a1 1 0 011 1v11"></path><path d="M2 21h20"></path>',
     'level': '<path d="M4 7h16"></path><path d="M4 12h10"></path><path d="M4 17h6"></path>',
     'cal': '<rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M8 3v4M16 3v4M3 11h18"></path>',
-    'money': '<path d="M12 2v20"></path><path d="M17 6H9.5a3.5 3.5 0 000 7H14a3.5 3.5 0 010 7H6"></path>',
     'globe': '<circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18"></path>',
     'chev': '<path d="m6 9 6 6 6-6"></path>',
     'search': '<circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path>',
@@ -29,6 +28,18 @@ ICONS = {
     'arrow_ltr': '<path d="M5 12h14M13 6l6 6-6 6"></path>',
 }
 
+# The Saudi riyal sign (SAMA, 2025), as published on Wikimedia Commons (public domain): drawn, not the
+# U+20C1 character, which current fonts do not have.
+RIYAL = (
+    '<path d="M699.62,1113.02h0c-20.06,44.48-33.32,92.75-38.4,143.37l424.51-90.24c20.06-44.47,33.31-92.75,'
+    '38.4-143.37l-424.51,90.24Z"/>'
+    '<path d="M1085.73,895.8c20.06-44.47,33.32-92.75,38.4-143.37l-330.68,70.33v-135.2l292.27-62.11c20.06-44.47,'
+    '33.32-92.75,38.4-143.37l-330.68,70.27V66.13c-50.67,28.45-95.67,66.32-132.25,110.99v403.35l-132.25,28.11V0'
+    'c-50.67,28.44-95.67,66.32-132.25,110.99v525.69l-295.91,62.88c-20.06,44.47-33.33,92.75-38.42,143.37l334.33-'
+    '71.05v170.26l-358.3,76.14c-20.06,44.47-33.32,92.75-38.4,143.37l375.04-79.7c30.53-6.35,56.77-24.4,73.83-'
+    '49.24l68.78-101.97v-.02c7.14-10.55,11.3-23.27,11.3-36.97v-149.98l132.25-28.11v270.4l424.53-90.28Z"/>'
+)
+
 SOCIAL = {
     'x': '<path d="M17.5 3h3l-6.6 7.6L21.8 21h-5.9l-4.6-6-5.3 6H3l7.1-8.1L2.6 3h6l4.2 5.5zm-1 16h1.7L8.1 4.7H6.3z"/>',
     'twitter': '<path d="M17.5 3h3l-6.6 7.6L21.8 21h-5.9l-4.6-6-5.3 6H3l7.1-8.1L2.6 3h6l4.2 5.5zm-1 16h1.7L8.1 4.7H6.3z"/>',
@@ -44,6 +55,25 @@ SOCIAL = {
 %>
 
 <%def name="icon(name, size=16)">${HTML('<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{p}</svg>'.format(s=int(size), p=ICONS.get(name, '')))}</%def>
+
+## The riyal sign at the text's size (size=None) or at a pixel size (an icon slot).
+<%def name="riyal(size=None)">${HTML('<svg class="fxl-riyal" {dims} viewBox="0 0 1124.14 1256.39" fill="currentColor" aria-hidden="true" focusable="false">{p}</svg>'.format(dims='width="{0}" height="{0}"'.format(int(size)) if size else 'width="0.85em" height="0.95em"', p=RIYAL))}</%def>
+
+## A price from fxl.attr.price_view() / cosmetic_price_view(): a riyal amount with the riyal sign on its left (after
+## the number in Arabic, before it in English) and the currency name for screen readers; anything else as text.
+<%def name="price(view)">\
+% if view and view.get('amount') and view.get('currency') == 'SAR':
+<span class="fxl-price">\
+% if fxl.attr.is_ar():
+${view['amount']} ${riyal()}\
+% else:
+${riyal()} ${view['amount']}\
+% endif
+<span class="fxl-sr"> ${fxl.attr.L('ريال سعودي', 'Saudi riyals')}</span></span>\
+% elif view:
+${view['text']}\
+% endif
+</%def>
 
 <%def name="arrow(size=16)">${icon('arrow_rtl' if fxl.attr.is_ar() else 'arrow_ltr', size)}</%def>
 
@@ -127,7 +157,8 @@ has_fallback = isinstance(fallback_url, str) and bool(fallback_url) and fallback
 <%
 status_text, status_class = fxl.attr.status_info(program)
 mode = fxl.attr.mode_label(program.get('learning_mode'))
-hours = fxl.attr.hours_text(program.get('effort_hours'))
+mandatory = fxl.attr.is_mandatory(program)
+facts = fxl.attr.card_facts(program)
 category_names = [(categories or {}).get(c) for c in program.get('category_ids', [])]
 category_names = [c for c in category_names if c]
 muted = program.get('status') in ('closed', 'full')
@@ -143,10 +174,13 @@ codes = fxl.attr.facet_codes(program)
    data-status="${codes['status']}">
   <div class="fxl-cover">${cover(program)}</div>
   <div class="fxl-card-body">
-    % if mode or category_names:
+    % if mode or mandatory or category_names:
     <div class="fxl-badges">
       % if mode:
       <span class="fxl-badge">${mode}</span>
+      % endif
+      % if mandatory:
+      <span class="fxl-badge must">${fxl.attr.L('إلزامي', 'Mandatory')}</span>
       % endif
       % for name in category_names[:1]:
       <span class="fxl-badge alt">${name}</span>
@@ -154,16 +188,11 @@ codes = fxl.attr.facet_codes(program)
     </div>
     % endif
     <h3>${program['title']}</h3>
-    % if hours or program.get('has_certificate'):
     <div class="fxl-metarow">
-      % if hours:
-      <span>${icon('clock', 14)}${hours}</span>
-      % endif
-      % if program.get('has_certificate'):
-      <span>${icon('cert', 14)}${fxl.attr.L('شهادة', 'Certificate')}</span>
-      % endif
+      % for icon_name, text in facts:
+      <span>${icon(icon_name, 14)}${text}</span>
+      % endfor
     </div>
-    % endif
     <div class="fxl-cardfoot">
       % if status_text:
       <span class="fxl-state ${status_class}">${status_text}</span>
