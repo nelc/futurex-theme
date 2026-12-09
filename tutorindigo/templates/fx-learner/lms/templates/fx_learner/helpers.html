@@ -73,6 +73,8 @@ _KNOWN_PAGE_EN = {
     'faq': 'FAQ',
     'terms': 'Terms and conditions',
     'privacy': 'Privacy policy',
+    'learner-guide': 'Trainee guide',
+    'learner_guide': 'Trainee guide',
 }
 _KNOWN_TITLE_EN = {
     'الرئيسية': 'Home',
@@ -296,6 +298,30 @@ def social_label(provider):
     return SOCIAL_LABELS.get(provider, provider if isinstance(provider, str) else '')
 
 
+# The trainee guide: tenant page `pages_learner_guide`, served by the platform's custom-page route (/p/<slug>/).
+LEARNER_GUIDE_KEY = 'pages_learner_guide'
+LEARNER_GUIDE_PATH = '/p/learner-guide/'
+
+
+def with_learner_guide(links):
+    """Footer/header link entries with a `learner-guide` page entry turned into a site link to the trainee guide
+    page, which the indigo link resolver does not know. Entries are copied (the resolver writes into them)."""
+    result = []
+    for link in links if isinstance(links, (list, tuple)) else []:
+        if isinstance(link, dict) and link.get('page') in ('learner-guide', 'learner_guide'):
+            link = dict(link, page='external_link', custom_url=LEARNER_GUIDE_PATH)
+        result.append(link)
+    return result
+
+
+def learner_guide_page(slug):
+    """The page config key for /p/<slug>/ when the slug is the trainee guide and the tenant has that page
+    (any dict saved under pages_learner_guide), else None."""
+    if slug != LEARNER_GUIDE_PATH.strip('/').split('/')[-1]:
+        return None
+    return LEARNER_GUIDE_KEY if isinstance(cfg(LEARNER_GUIDE_KEY), dict) else None
+
+
 def help_url(resolve_links):
     """Where "Help" goes (account menu, contact page): the tenant's entity_identity.help_link, else its FAQ page.
     resolve_links is the theme's link resolver (fx_static.get_fx_link_sections)."""
@@ -404,25 +430,42 @@ def date_text(value):
     return text
 
 
+# Open edX's DEFAULT_START_DATE: the start Studio gives a new course until its team sets one, so "not set".
+_UNSET_START = date(2030, 1, 1)
+
+
+def start_day(program):
+    """A program's start date, or None when it has none or still has the platform's "not set" start."""
+    day = parse_date(program.get('start_date'))
+    return None if day is None or day == _UNSET_START else day
+
+
+def start_text(program):
+    """The start date line of a program: "Starts 10 Nov" (future) / "Started 3 Mar" (past), '' when unset."""
+    day = start_day(program)
+    if not day:
+        return ''
+    when = date_text(day)
+    if day > date.today():
+        return L(f'يبدأ {when}', f'Starts {when}')
+    return L(f'بدأ {when}', f'Started {when}')
+
+
 def status_info(program, enrolled=False):
     """(text, css class) of a program's registration state badge. enrolled: the visitor is enrolled, so the
-    public state does not concern them. A state this theme does not know gives ('', ''): no badge."""
+    public state does not concern them. A state this theme does not know gives ('', ''): no badge.
+    "full" (the seats are taken) reads "Registration closed"; "closed" (the registration period is over) reads
+    "Registration ended"."""
     if enrolled:
         return L('مسجّل', 'Enrolled'), 'ok'
     status = program.get('status')
-    if status == 'open':
-        return L('التسجيل مفتوح', 'Registration open'), 'ok'
+    if status in ('open', 'full', 'closed', 'invite_only'):
+        return status_label(status), {'open': 'ok', 'full': 'warn', 'closed': 'off', 'invite_only': 'invite'}[status]
     if status == 'upcoming':
-        when = date_text(program.get('start_date'))
-        if when:
-            return L(f'يبدأ {when}', f'Starts {when}'), 'soon'
-        return L('يبدأ قريبًا', 'Starting soon'), 'soon'
-    if status == 'full':
-        return L('اكتمل العدد', 'Fully booked'), 'warn'
-    if status == 'closed':
-        return L('التسجيل مغلق', 'Registration closed'), 'off'
-    if status == 'invite_only':
-        return L('بدعوة فقط', 'By invitation'), 'invite'
+        day = start_day(program)
+        if day:
+            return L(f'قريبًا · {date_text(day)}', f'Coming soon · {date_text(day)}'), 'soon'
+        return status_label(status), 'soon'
     return '', ''
 
 
@@ -484,12 +527,12 @@ def certificate_label(has_certificate):
 def status_label(status):
     """The registration status as a filter option: no date in it, so every upcoming program shares one option."""
     return {
-        'open': L('التسجيل مفتوح', 'Registration open'),
-        'upcoming': L('يبدأ قريبًا', 'Starting soon'),
-        'full': L('اكتمل العدد', 'Fully booked'),
-        'closed': L('التسجيل مغلق', 'Registration closed'),
-        'invite_only': L('بدعوة فقط', 'By invitation'),
-    }.get(status, '')
+        'open': L('التسجيل متاح', 'Registration open'),
+        'upcoming': L('قريبًا', 'Coming soon'),
+        'full': L('التسجيل مغلق', 'Registration closed'),
+        'closed': L('انتهى التسجيل', 'Registration ended'),
+        'invite_only': L('بدعوة', 'By invitation'),
+    }.get(status, '') if isinstance(status, str) else ''
 
 
 # ---------------------------------------------------------------- catalogue filters
@@ -558,30 +601,57 @@ def currency_label(currency):
     return {'SAR': L('ريال', 'SAR')}.get(code, code)
 
 
-def price_text(program):
-    """The Fees value of a program: the lowest paid-mode price with its currency, or "Free".
+def price_view(program):
+    """The Fees value of a program as {'text', 'amount', 'currency'}: the lowest paid-mode price (amount as
+    printed, upper-case currency code or ''), or "Free" (text only), or None when nothing can be said.
 
     "Free" is stated only when the backend looked at every paid mode of the course, which it signals by sending
     the `currency` key next to `price`. An older plugin fills `price` from one mode slug only, so a missing price
     there does not mean free: nothing is shown.
     """
     knows_all_modes = 'currency' in program and not program.get('_fallback')
-    free = L('مجانًا', 'Free') if knows_all_modes else ''
+    free = {'text': L('مجانًا', 'Free'), 'amount': '', 'currency': ''} if knows_all_modes else None
     price = program.get('price')
     if price is None or price == '' or isinstance(price, bool):
         return free
     try:
         amount = Decimal(str(price).strip())
     except (InvalidOperation, ValueError):
-        return ''
+        return None
     if not amount.is_finite() or amount < 0:
-        return ''
+        return None
     if amount == 0:
         return free
     text = f'{amount:.2f}'
     if text.endswith('.00'):
         text = text[:-3]
-    return f'{text} {currency_label(program.get("currency"))}'.strip()
+    currency = program.get('currency')
+    code = currency.strip().upper() if isinstance(currency, str) else ''
+    return {'text': f'{text} {currency_label(code)}'.strip(), 'amount': text, 'currency': code}
+
+
+def price_text(program):
+    """price_view() as plain text ('' when nothing can be said)."""
+    view = price_view(program)
+    return view['text'] if view else ''
+
+
+def cosmetic_price_view(course_price, free_text):
+    """The platform's own price string (course_price: "Free" in the page language, else the configured
+    currency symbol + amount, e.g. "SR100") as price_view() gives it: the amount and the currency code of
+    PAID_COURSE_REGISTRATION_CURRENCY when the string starts with that symbol, else the string as it is."""
+    if not isinstance(course_price, str) or not course_price.strip():
+        return None
+    if course_price == free_text:
+        return {'text': L('مجانًا', 'Free'), 'amount': '', 'currency': ''}
+    currency = getattr(settings, 'PAID_COURSE_REGISTRATION_CURRENCY', None)
+    if isinstance(currency, (list, tuple)) and len(currency) == 2 and all(isinstance(c, str) for c in currency):
+        code, symbol = currency
+        if symbol and course_price.startswith(symbol):
+            view = price_view({'price': course_price[len(symbol):], 'currency': code})
+            if view and view['amount']:
+                return view
+    return {'text': course_price, 'amount': '', 'currency': ''}
 
 
 # ---------------------------------------------------------------- programs
@@ -651,6 +721,8 @@ def from_course(course, tab_ids_by_course=None):
         'start_date': start.isoformat() if start else None,
         'enrolled': False,
         'price': None,
+        'title_en': None,
+        'is_mandatory': False,
         '_fallback': True,
     }
 
@@ -694,10 +766,24 @@ def _tab_ids_by_course(tabs):
     return mapping
 
 
+def program_title(program):
+    """A program's name in the page language: in English its English name (`title_en`) when it has one, else
+    its name (`title`, the course display name)."""
+    title_en = program.get('title_en')
+    if not is_ar() and isinstance(title_en, str) and title_en.strip():
+        return title_en.strip()
+    return program.get('title')
+
+
+def is_mandatory(program):
+    return program.get('is_mandatory') is True
+
+
 def _clean(program):
     if not isinstance(program, dict) or not program.get('id') or not program.get('title'):
         return None
     program = dict(program)
+    program['title'] = program_title(program)
     program['image_url'] = _image_or_none(program.get('image_url'))
     if not program.get('about_url'):
         try:
@@ -807,6 +893,21 @@ def _catalog_courses(request):
 
 
 def program(request, course):
+    """The program dict of one course. Kept on the request: a page asks for it more than once (title, body)."""
+    memo = getattr(request, '_fxl_programs', None)
+    if not isinstance(memo, dict):
+        memo = {}
+        try:
+            request._fxl_programs = memo
+        except Exception:
+            pass
+    key = str(course.id)
+    if key not in memo:
+        memo[key] = _program(request, course)
+    return dict(memo[key])
+
+
+def _program(request, course):
     if _learner_theme is not None and hasattr(_learner_theme, 'get_learner_theme_program'):
         try:
             found = _clean(_learner_theme.get_learner_theme_program(request, course.id))
@@ -815,6 +916,33 @@ def program(request, course):
         except Exception:
             log.exception('fx-learner: get_learner_theme_program failed for %s', course.id)
     return from_course(course, _tab_ids_by_course(home_tabs()))
+
+
+def course_title(request, course):
+    """The program name of a course page (heading, tab title): its English name in English when it has one."""
+    if is_ar():
+        return course.display_name_with_default
+    title_en = program(request, course).get('title_en')
+    return title_en.strip() if isinstance(title_en, str) and title_en.strip() else course.display_name_with_default
+
+
+def course_goals(course):
+    """The course's "Learning outcomes" (Studio Schedule & details, `learning_info`): its non-blank lines."""
+    lines = getattr(course, 'learning_info', None)
+    return [line.strip() for line in lines if isinstance(line, str) and line.strip()] if isinstance(lines, (list, tuple)) else []
+
+
+def invitation_note():
+    """How to get an invitation, under an invitation-only program: the tenant's own text
+    (entity_identity.invitation_note, {ar, en}) in the page language, else the theme's sentence."""
+    ident = cfg('entity_identity', {})
+    own = tr_lang(ident.get('invitation_note')) if isinstance(ident, dict) else ''
+    return own or L(
+        'التسجيل في هذا البرنامج بدعوة من الجهة. إذا وصلتك دعوة فسجّل الدخول بالبريد الإلكتروني الذي وصلتك عليه، '
+        'وإن لم تصلك فتواصل مع الجهة لطلبها.',
+        'Registration in this program is by invitation from the entity. If you received an invitation, sign in with '
+        'the email address it was sent to; if not, contact the entity to ask for one.',
+    )
 
 
 def has_helpers():
@@ -884,15 +1012,24 @@ def hero_has_content(request, slide):
     return bool((isinstance(image, str) and image.strip()) or _hero_program(request, slide.get('course_id')))
 
 
+def card_facts(program):
+    """The facts every program card shows, always in this order: (icon, text) for the duration ("Not specified"
+    when unknown), the certificate ("Certificate" / "No certificate", left out only when the backend does not
+    know) and the start date (left out when the program has none). The learning mode is the card's first badge."""
+    facts = [('clock', hours_text(program.get('effort_hours')) or duration_label('none'))]
+    if program.get('has_certificate') is True:
+        facts.append(('cert', L('شهادة', 'Certificate')))
+    elif program.get('has_certificate') is False:
+        facts.append(('cert', L('بدون شهادة', 'No certificate')))
+    start = start_text(program)
+    if start:
+        facts.append(('cal', start))
+    return facts
+
+
 def program_meta(program):
-    """The one-line summary under a program slide's title: mode, duration, certificate, start date when upcoming."""
-    parts = [
-        mode_label(program.get('learning_mode')),
-        hours_text(program.get('effort_hours')),
-        L('بشهادة', 'With certificate') if program.get('has_certificate') else '',
-    ]
-    if program.get('status') == 'upcoming':
-        parts.append(status_info(program)[0])
+    """The one-line summary under a program slide's title: mode, then the card facts in the card's order."""
+    parts = [mode_label(program.get('learning_mode'))] + [text for _, text in card_facts(program)]
     return ' · '.join(part for part in parts if part)
 
 
@@ -980,6 +1117,15 @@ def menu(request, user):
         }
     first_name = (data.get('first_name') or '').strip()
     full_name = (data.get('full_name') or '').strip() or first_name
+    if 'arabic_name' in data:
+        # A plugin that sends the Arabic name: the account button shows the learner's name as the MFE header does,
+        # the Arabic name on an Arabic page, else the full name, else a neutral label (never a first name alone).
+        arabic_name = data.get('arabic_name') if isinstance(data.get('arabic_name'), str) else ''
+        own_full = data.get('full_name') if isinstance(data.get('full_name'), str) else ''
+        name = (arabic_name.strip() if is_ar() else '') or own_full.strip()
+        button_name, head_name = name or L('حسابي', 'My account'), name
+    else:
+        button_name, head_name = first_name or L('حسابي', 'My account'), full_name
     resume = data.get('resume') if isinstance(data.get('resume'), dict) else None
     if resume:
         try:
@@ -989,8 +1135,9 @@ def menu(request, user):
     return {
         'full_name': full_name,
         # The username is never shown; a learner without a name gets a neutral label.
-        'first_name': first_name or L('حسابي', 'My account'),
-        'initial': (first_name or full_name or '·')[:1].upper(),
+        'first_name': button_name,
+        'head_name': head_name,
+        'initial': ((head_name if 'arabic_name' in data else '') or first_name or full_name or '·')[:1].upper(),
         'masked_email': data.get('masked_email') or '',
         'programs_count': data.get('programs_count'),
         'certificates_count': data.get('certificates_count'),
@@ -1042,6 +1189,23 @@ def course_home(course_id, course_target, learning_url=''):
         return url
     try:
         return reverse('courseware', args=[course_id])
+    except Exception:
+        return f'/courses/{course_id}/courseware'
+
+
+def enrolled_home(course_id, learning_url=''):
+    """Where a learner goes right after a free enrolment on the details page: the course home in the tenant's
+    learning MFE. learning_url is the plugin's program `learning_url` and wins when it is a site path or an
+    http(s) URL; else `<LEARNING_MICROFRONTEND_URL>/course/<id>/home` (eox-tenant puts the tenant's value on
+    settings); else the legacy courseware URL, which the platform redirects into the learning MFE."""
+    url = safe_url(learning_url)
+    if url.startswith(('/', 'http://', 'https://')):
+        return url
+    base = safe_url(getattr(settings, 'LEARNING_MICROFRONTEND_URL', None)).rstrip('/')
+    if base.startswith(('/', 'http://', 'https://')):
+        return f'{base}/course/{course_id}/home'
+    try:
+        return reverse('courseware', args=[str(course_id)])
     except Exception:
         return f'/courses/{course_id}/courseware'
 

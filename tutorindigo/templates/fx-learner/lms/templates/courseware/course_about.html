@@ -1,12 +1,13 @@
-## fx-learner program details (brief 4.3). The enrolment CTA keeps indigo's (and the platform's) exact states,
-## hidden enrol form and click handler; only the presentation changes. After a plain enrolment (empty 200) the
-## learner goes to the tenant's learner home (LEARNER_HOME_MICROFRONTEND_URL), not the legacy /dashboard.
+## fx-learner program details (brief 4.3). The enrolment CTA keeps indigo's (and the platform's) hidden enrol form
+## and click handler. After a plain enrolment (empty 200) the learner goes straight into the course: its home in
+## the tenant's learning MFE (fxl.enrolled_home). A checkout or track-selection answer keeps its own address.
 ## The Studio overview (which carries the "تنبيهات هامة" notice box, description, objectives and skills as
-## authored) is rendered as-is inside the body.
-## Sidebar rows come from get_learner_theme_program(); start/end dates are not shown (the start date appears as
-## the status badge while registration has not opened yet). An enrolled learner sees "Enrolled" as the state.
-## An invitation-only program shows the "By invitation" state and, to a visitor who was not invited, an
-## information notice where the button would be (never a disabled button).
+## authored) is rendered as-is inside the body, then the course's "Learning outcomes" as the program goals.
+## Sidebar rows come from get_learner_theme_program(); the start date is shown, the end date is not. An enrolled
+## learner sees "Enrolled" as the state. "Register now" shows only while registration is open (and to a learner
+## invited to an invitation-only program); every other state shows its badge and no button (never a disabled
+## one). The invitation notice (how to get an invitation) shows only in the invitation-only state.
+## In English the heading and the tab title are the program's English name when it has one.
 <%page expression_filter="h"/>
 <%namespace name='static' file='../static_content.html'/>
 <%namespace name='fxl' file='/fx_learner/helpers.html'/>
@@ -32,7 +33,7 @@ log = logging.getLogger(__name__)
 
 <%inherit file="../main.html" />
 <%block name="headextra">
-  <meta property="og:title" content="${course.display_name_with_default}" />
+  <meta property="og:title" content="${fxl.attr.course_title(request, course)}" />
   <meta property="og:description" content="${get_course_about_section(request, course, 'short_description')}" />
 </%block>
 
@@ -47,7 +48,7 @@ log = logging.getLogger(__name__)
     $('#class_enroll_form').on('ajax:complete', function(event, xhr) {
       if (xhr.status == 200) {
         if (xhr.responseText == "") {
-          location.href = "${fxl.attr.learner_home_redirect() | n, js_escaped_string}";
+          location.href = "${fxl.attr.enrolled_home(course.id, fxl.attr.program(request, course).get('learning_url')) | n, js_escaped_string}";
         }
         else {
           location.href = xhr.responseText;
@@ -68,11 +69,11 @@ log = logging.getLogger(__name__)
   <script src="${static.url('js/course_info.js')}"></script>
 </%block>
 
-<%block name="pagetitle">${course.display_name_with_default}</%block>
+<%block name="pagetitle">${fxl.attr.course_title(request, course)}</%block>
 
-## The enrolment call to action, in the platform's states (same order as indigo's template). side=True is the
-## copy under the details panel: it repeats buttons only, the invitation notice is printed once (page head).
-<%def name="cta(side=False, learning_url='')">
+## The enrolment call to action. state is the program's registration state as this page settled it. side=True
+## is the copy under the details panel: it repeats buttons only, the invitation notice is printed once (page head).
+<%def name="cta(side=False, learning_url='', state='')">
 <%
 side_class = ' side-cta' if side else ''
 course_home = fxl.attr.course_home(course.id, course_target, learning_url)
@@ -83,14 +84,12 @@ course_home = fxl.attr.course_home(course.id, course_target, learning_url)
   % else:
   <a href="${fxl.attr.learner_urls()['my']}" class="fxl-btn-ghost${side_class}">${fxl.attr.L('مسجّل', 'Enrolled')}<span aria-hidden="true">·</span>${fxl.attr.L('برامجي', 'My programs')}${ui.arrow(16)}</a>
   % endif
-% elif is_course_full:
-  <span class="fxl-btn-primary is-disabled${side_class}" aria-disabled="true">${fxl.attr.L('اكتمل العدد', 'Fully booked')}</span>
-% elif invitation_only and not can_enroll:
+% elif state == 'invite_only' and not can_enroll:
   % if not side:
-  <p class="fxl-note" role="note">${fxl.attr.L('التسجيل في هذا البرنامج بدعوة فقط', 'Enrollment in this program is by invitation only')}</p>
+  <p class="fxl-note" role="note">${fxl.attr.invitation_note()}</p>
   % endif
-% elif not is_shib_course and not can_enroll:
-  <span class="fxl-btn-primary is-disabled${side_class}" aria-disabled="true">${ui.icon('lock', 16)}${fxl.attr.L('التسجيل مغلق', 'Registration closed')}</span>
+% elif state in ('full', 'closed', 'upcoming') or (not is_shib_course and not can_enroll):
+## No button: the state badge (page head and details panel) says why.
 % elif allow_anonymous:
   % if show_courseware_link:
   <a href="${course_home}" class="fxl-btn-primary${side_class}">${fxl.attr.L('عرض البرنامج', 'View program')}</a>
@@ -118,6 +117,14 @@ program = fxl.attr.program(request, course)
 ## A plugin that does not know the invitation state yet reports such a program as open or upcoming: the view knows.
 if invitation_only and program.get('status') in ('open', 'upcoming'):
     program = dict(program, status='invite_only')
+## The view knows a full course and a visitor who cannot enroll; an "open" plugin state then cannot stand.
+if is_course_full and program.get('status') != 'closed':
+    program = dict(program, status='full')
+elif not can_enroll and not is_shib_course and program.get('status') in ('open', None, ''):
+    program = dict(program, status='invite_only' if invitation_only else 'closed')
+state = program.get('status')
+page_title = fxl.attr.course_title(request, course)
+goals = fxl.attr.course_goals(course)
 is_enrolled = bool(user.is_authenticated and (registered or program.get('enrolled') is True))
 status_text, status_class = fxl.attr.status_info(program, enrolled=is_enrolled)
 ## The page head repeats the state only when it adds something to the button or notice under it.
@@ -138,12 +145,12 @@ elif program.get('has_certificate') is False:
 else:
     certificate_text = ''
 
-price_text = ''
+## The platform's own price string ("SR100", its own spelling of "Free") is read into the theme's price view, so
+## both paths print a riyal amount with the riyal sign and "Free" one way.
 if course_price and is_cosmetic_price_enabled:
-    ## The platform's own word for a free course is spelled differently from the theme's: one spelling.
-    price_text = L('مجانًا', 'Free') if course_price == _('Free') else course_price
+    price_view = fxl.attr.cosmetic_price_view(course_price, _('Free'))
 else:
-    price_text = fxl.attr.price_text(program)
+    price_view = fxl.attr.price_view(program)
 
 facts = [
     ('clock', L('المدة', 'Duration'), effort_text),
@@ -151,6 +158,7 @@ facts = [
     ('build', L('نمط التعلّم', 'Learning mode'), fxl.attr.mode_label(program.get('learning_mode'))),
     ('level', L('المستوى', 'Level'), fxl.attr.level_label(program.get('level'))),
     ('cert', L('الشهادة', 'Certificate'), certificate_text),
+    ('cal', L('تاريخ البدء', 'Start date'), fxl.attr.date_text(fxl.attr.start_day(program))),
 ]
 facts = [fact for fact in facts if fact[2]]
 
@@ -177,7 +185,7 @@ has_video = bool(get_course_about_section(request, course, "video"))
 ## second candidate (it can be a CDN address that does not serve the file); ui.cover tries both.
 platform_image_url = fxl.attr._image_or_none(course_image_urls.get('large')) if isinstance(course_image_urls, dict) else None
 cover_program = dict(
-    program, title=course.display_name_with_default,
+    program, title=page_title,
     image_url=program.get('image_url') or platform_image_url, image_fallback_url=platform_image_url,
 )
 %>
@@ -188,15 +196,22 @@ cover_program = dict(
       <nav class="fxl-crumbs" aria-label="${L('مسار التنقل', 'Breadcrumb')}">
         <a href="/">${L('الرئيسية', 'Home')}</a><span class="sep" aria-hidden="true">/</span>
         <a href="/courses">${L('البرامج التدريبية', 'Training programs')}</a><span class="sep" aria-hidden="true">/</span>
-        <span class="here" aria-current="page">${course.display_name_with_default}</span>
+        <span class="here" aria-current="page">${page_title}</span>
       </nav>
       <div class="fxl-detail-top">
         <div class="head">
-          <h1>${course.display_name_with_default}</h1>
-          % if head_state:
-          <div class="fxl-badges"><span class="fxl-state ${status_class}">${status_text}</span></div>
+          <h1>${page_title}</h1>
+          % if head_state or fxl.attr.is_mandatory(program):
+          <div class="fxl-badges">
+            % if fxl.attr.is_mandatory(program):
+            <span class="fxl-badge must">${L('إلزامي', 'Mandatory')}</span>
+            % endif
+            % if head_state:
+            <span class="fxl-state ${status_class}">${status_text}</span>
+            % endif
+          </div>
           % endif
-          ${cta(learning_url=program.get('learning_url'))}
+          ${cta(learning_url=program.get('learning_url'), state=state)}
         </div>
         <div class="art">
           % if has_video:
@@ -222,6 +237,18 @@ cover_program = dict(
         <div class="fxl-overview">
           ${clean_dangerous_html(get_course_about_section(request, course, "overview"))}
         </div>
+        % if goals:
+        <div class="fxl-overview fxl-goals">
+          <section>
+            <h2>${L('أهداف البرنامج', 'Program goals')}</h2>
+            <ul>
+              % for goal in goals:
+              <li>${goal}</li>
+              % endfor
+            </ul>
+          </section>
+        </div>
+        % endif
       </div>
 
       <aside class="fxl-detail-side">
@@ -234,8 +261,8 @@ cover_program = dict(
             % if status_text:
             <div>${ui.icon('cal', 17)}<span>${L('حالة التسجيل', 'Registration status')}</span><span class="fxl-state ${status_class}">${status_text}</span></div>
             % endif
-            % if price_text:
-            <div>${ui.icon('money', 17)}<span>${L('الرسوم', 'Fees')}</span><b>${price_text}</b></div>
+            % if price_view:
+            <div>${ui.riyal(17)}<span>${L('الرسوم', 'Fees')}</span><b>${ui.price(price_view)}</b></div>
             % endif
           </div>
 
@@ -263,7 +290,7 @@ cover_program = dict(
           </div>
           % endif
 
-          ${cta(side=True, learning_url=program.get('learning_url'))}
+          ${cta(side=True, learning_url=program.get('learning_url'), state=state)}
         </div>
 
         % if sidebar_html_enabled and get_course_about_section(request, course, "about_sidebar_html"):

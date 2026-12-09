@@ -164,7 +164,7 @@ class RegistrationStateTest(ThemeCase):
     """F1 / U6: "by invitation" is a state of its own; an enrolled learner sees "Enrolled"."""
 
     def test_invite_only_badge_in_both_languages(self):
-        self.assertEqual(self.env(lang="ar").status_info({"status": "invite_only"}), ("بدعوة فقط", "invite"))
+        self.assertEqual(self.env(lang="ar").status_info({"status": "invite_only"}), ("بدعوة", "invite"))
         self.assertEqual(self.env(lang="en").status_info({"status": "invite_only"}), ("By invitation", "invite"))
 
     def test_enrolled_replaces_the_public_state(self):
@@ -238,7 +238,7 @@ class RegistrationStateTest(ThemeCase):
         html = self.lookup.get_template("/fx_learner/ui.html").get_def("card").render(
             program(COURSE_A, status="invite_only"))
         self.assertIn('data-status="invite_only"', html)
-        self.assertIn('<span class="fxl-state invite">بدعوة فقط</span>', html)
+        self.assertIn('<span class="fxl-state invite">بدعوة</span>', html)
         self.assertNotIn("is-muted", html)
 
 
@@ -263,12 +263,12 @@ class ProgramPageTest(ThemeCase):
         return self.render("/courseware/course_about.html", **values)
 
     def test_invitation_only_shows_a_notice_not_a_disabled_button(self):
-        for lang, notice, badge in (("ar", "التسجيل في هذا البرنامج بدعوة فقط", "بدعوة فقط"),
-                                    ("en", "Enrollment in this program is by invitation only", "By invitation")):
+        for lang, notice, badge in (("ar", "التسجيل في هذا البرنامج بدعوة من الجهة.", "بدعوة"),
+                                    ("en", "Registration in this program is by invitation from the entity.", "By invitation")):
             with self.subTest(lang=lang):
                 html = self.about(program(COURSE_A, status="invite_only"), lang, invitation_only=True, can_enroll=False,
                                   active_reg_button=False)
-                self.assertEqual(html.count('<p class="fxl-note" role="note">%s</p>' % notice), 1)
+                self.assertEqual(html.count('<p class="fxl-note" role="note">%s ' % notice), 1)
                 self.assertNotIn("is-disabled", html)
                 self.assertNotIn("aria-disabled", html)
                 self.assertNotIn("course", re.sub(r"<script.*?</script>", "", html, flags=re.S).lower()
@@ -281,9 +281,9 @@ class ProgramPageTest(ThemeCase):
             with self.subTest(status=status):
                 html = self.about(program(COURSE_A, status=status, start_date="2030-01-01T00:00:00+00:00"),
                                   invitation_only=True, can_enroll=False)
-                self.assertIn('<span class="fxl-state invite">بدعوة فقط</span>', html)
+                self.assertIn('<span class="fxl-state invite">بدعوة</span>', html)
                 self.assertEqual(html.count('<p class="fxl-note" role="note">'), 1)
-                self.assertNotIn("التسجيل مفتوح", html)
+                self.assertNotIn("التسجيل متاح", html)
                 self.assertNotIn("fxl-state soon", html)
         # closed and full stay as the plugin reports them
         for status in ("closed", "full"):
@@ -294,7 +294,7 @@ class ProgramPageTest(ThemeCase):
     def test_an_invited_learner_keeps_the_register_button_and_sees_the_state(self):
         html = self.about(program(COURSE_A, status="invite_only"), user=LEARNER, invitation_only=True, can_enroll=True)
         self.assertNotIn("fxl-note", html)
-        self.assertEqual(html.count('<span class="fxl-state invite">بدعوة فقط</span>'), 2)
+        self.assertEqual(html.count('<span class="fxl-state invite">بدعوة</span>'), 2)
         self.assertEqual(html.count("سجّل الآن"), 2)
 
     def test_an_enrolled_learner_sees_enrolled_not_the_public_state(self):
@@ -303,10 +303,10 @@ class ProgramPageTest(ThemeCase):
                 item = program(COURSE_A, status="open", enrolled=not context["registered"])
                 html = self.about(item, user=LEARNER, show_courseware_link=True, **context)
                 self.assertIn('<span class="fxl-state ok">مسجّل</span>', html)
-                self.assertNotIn("التسجيل مفتوح", html)
+                self.assertNotIn("التسجيل متاح", html)
         # a visitor never gets the enrolled state, whatever the program dict says
         html = self.about(program(COURSE_A, status="open", enrolled=True))
-        self.assertIn("التسجيل مفتوح", html)
+        self.assertIn("التسجيل متاح", html)
         self.assertNotIn("مسجّل", html)
 
     def test_plain_enrolment_is_a_button_and_a_checkout_address_is_a_link(self):
